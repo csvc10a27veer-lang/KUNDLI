@@ -1,0 +1,144 @@
+import type {
+  AuthSessionResponse,
+  BirthLocationInput,
+  BirthTimeStatus,
+  GenderOption,
+  GenerateKundliResponse,
+  LocationSearchResponse,
+  OrganizationSettings,
+  PublicBranding,
+  SavedKundliListResponse,
+  SavedKundliSummary,
+  ServerCapabilities,
+} from "@/types";
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    ...init,
+    credentials: "include",
+    headers: {
+      ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+      ...(init?.headers || {}),
+    },
+  });
+
+  if (!res.ok) {
+    let detail = `Request failed (${res.status})`;
+    try {
+      const json = await res.json();
+      if (typeof json?.detail === "string") {
+        detail = json.detail;
+      } else if (Array.isArray(json?.detail) && json.detail[0]?.msg) {
+        detail = json.detail.map((d: { msg: string }) => d.msg).join("; ");
+      }
+    } catch {
+      // ignore non-JSON body
+    }
+    throw new ApiError(detail, res.status);
+  }
+
+  return (await res.json()) as T;
+}
+
+export const api = {
+  getPublicBranding: () => request<PublicBranding>("/api/settings/public", { cache: "no-store" }),
+  login: (identifier: string, password: string) =>
+    request<AuthSessionResponse>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ identifier, password }),
+    }),
+  logout: () => request<{ message: string }>("/api/auth/logout", { method: "POST" }),
+  me: () => request<AuthSessionResponse>("/api/auth/me", { cache: "no-store" }),
+
+  getSettings: () => request<OrganizationSettings>("/api/settings", { cache: "no-store" }),
+  getCapabilities: () => request<ServerCapabilities>("/api/settings/capabilities", { cache: "no-store" }),
+  updateSettings: (payload: Omit<OrganizationSettings, "has_logo" | "updated_at">) =>
+    request<OrganizationSettings>("/api/settings", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  uploadLogo: (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return request<OrganizationSettings>("/api/settings/logo", {
+      method: "POST",
+      body: fd,
+    });
+  },
+
+  searchLocations: (query: string, limit = 6) =>
+    request<LocationSearchResponse>("/api/locations/search", {
+      method: "POST",
+      body: JSON.stringify({ query, limit }),
+    }),
+
+  generateKundli: (payload: {
+    person_name: string;
+    gender?: GenderOption | null;
+    birth_date: string;
+    birth_time: string | null;
+    birth_time_status: BirthTimeStatus;
+    location: BirthLocationInput;
+    reference_number: string;
+    notes: string;
+  }) =>
+    request<GenerateKundliResponse>("/api/kundlis/generate", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  discardTempKundli: (tempId: string) =>
+    request<{ message: string }>(`/api/kundlis/temp/${encodeURIComponent(tempId)}`, {
+      method: "DELETE",
+    }),
+
+  saveKundli: (temp_id: string, saved_name: string) =>
+    request<SavedKundliSummary>("/api/kundlis", {
+      method: "POST",
+      body: JSON.stringify({ temp_id, saved_name }),
+    }),
+
+  listKundlis: (params: {
+    q?: string;
+    sort_by?: string;
+    sort_order?: "asc" | "desc";
+    limit?: number;
+    skip?: number;
+  }) => {
+    const usp = new URLSearchParams();
+    if (params.q) usp.set("q", params.q);
+    if (params.sort_by) usp.set("sort_by", params.sort_by);
+    if (params.sort_order) usp.set("sort_order", params.sort_order);
+    if (params.limit) usp.set("limit", String(params.limit));
+    if (params.skip) usp.set("skip", String(params.skip));
+    return request<SavedKundliListResponse>(`/api/kundlis?${usp.toString()}`, { cache: "no-store" });
+  },
+
+  renameKundli: (id: string, saved_name: string) =>
+    request<SavedKundliSummary>(`/api/kundlis/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ saved_name }),
+    }),
+
+  deleteKundli: (id: string) =>
+    request<{ message: string }>(`/api/kundlis/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+
+  sendWhatsAppBusiness: (id: string, recipient_phone: string, recipient_consent_confirmed: boolean) =>
+    request<{ status: string; method: string; message_id?: string }>(
+      `/api/kundlis/${encodeURIComponent(id)}/whatsapp`,
+      {
+        method: "POST",
+        body: JSON.stringify({ recipient_phone, recipient_consent_confirmed }),
+      }
+    ),
+};

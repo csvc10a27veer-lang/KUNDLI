@@ -1,0 +1,313 @@
+"""API end-to-end tests using an in-memory async MongoDB/GridFS substitute."""
+
+from copy import deepcopy
+from datetime import datetime, timezone
+import re
+from bson import ObjectId
+from fastapi.testclient import TestClient
+
+from app.config import Settings, get_settings
+from app.deps import _db_dep, _gridfs_dep
+from app.main import create_app
+from app.services.auth_service import hash_password
+
+
+class _InsertResult:
+    def __init__(self, inserted_id):
+        self.inserted_id = inserted_id
+
+
+class _FakeCursor:
+    def __init__(self, docs: list[dict]):
+        self._docs = docs
+        self._idx = 0
+
+    def sort(self, key_specs):
+        for field, direction in reversed(key_specs):
+            reverse = direction < 0
+            def _key(d):
+                cur = d
+                for part in field.split("."):
+                    cur = cur.get(part, "") if isinstance(cur, dict) else ""
+                return cur if cur is not None else ""
+            self._docs.sort(key=_key, reverse=reverse)
+        return self
+
+    def skip(self, n: int):
+        self._docs = self._docs[n:]
+        return self
+
+    def limit(self, n: int):
+        self._docs = self._docs[:n]
+        return self
+
+    def __aiter__(self):
+        self._idx = 0
+        return self
+
+    async def __anext__(self):
+        if self._idx >= len(self._docs):
+            raise StopAsyncIteration
+        item = deepcopy(self._docs[self._idx])
+        self._idx += 1
+        return item
+
+
+def _match_filter(doc: dict, filt: dict) -> bool:
+    if not filt:
+        return True
+    for k, v in filt.items():
+        if k == "$or":
+            if not any(_match_filter(doc, sub) for sub in v):
+                return False
+            continue
+        val = doc
+        for part in k.split("."):
+            val = val.get(part) if isinstance(val, dict) else None
+        if isinstance(v, dict):
+            if "$regex" in v:
+                flags = re.IGNORECASE if "i" in v.get("$options", "") else 0
+                if not re.search(v["$regex"], str(val or ""), flags):
+                    return False
+            elif "$lte" in v:
+                if val is None or val > v["$lte"]:
+                    return False
+        else:
+            if val != v:
+                return False
+    return True
+
+
+class _FakeCollection:
+    def __init__(self):
+        self.docs: list[dict] = []
+
+    async def find_one(self, filt: dict):
+        for d in self.docs:
+            if _match_filter(d, filt):
+                return deepcopy(d)
+        return None
+
+    async def insert_one(self, doc: dict):
+        copy = deepcopy(doc)
+        if "_id" not in copy:
+            copy["_id"] = ObjectId()
+        self.docs.append(copy)
+        return _InsertResult(copy["_id"])
+
+    async def update_one(self, filt: dict, update: dict, upsert: bool = False):
+        for i, d in enumerate(self.docs):
+            if _match_filter(d, filt):
+                if "$set" in update:
+                    for k, v in update["$set"].items():
+                        self.docs[i][k] = deepcopy(v)
+                return
+        if upsert:
+            new_doc = dict(filt)
+            if "$set" in update:
+                new_doc.update(deepcopy(update["$set"]))
+            self.docs.append(new_doc)
+
+    async def find_one_and_update(self, filt: dict, update: dict, return_document: bool = True):
+        for i, d in enumerate(self.docs):
+            if _match_filter(d, filt):
+                if "$set" in update:
+                    for k, v in update["$set"].items():
+                        self.docs[i][k] = deepcopy(v)
+                return deepcopy(self.docs[i])
+        return None
+
+    async def delete_one(self, filt: dict):
+        for i, d in enumerate(self.docs):
+            if _match_filter(d, filt):
+                self.docs.pop(i)
+                return
+
+    async def count_documents(self, filt: dict) -> int:
+        return sum(1 for d in self.docs if _match_filter(d, filt))
+
+    def find(self, filt: dict):
+        matched = [deepcopy(d) for d in self.docs if _match_filter(d, filt)]
+        return _FakeCursor(matched)
+
+
+class _FakeDB:
+    def __init__(self):
+        self._cols: dict[str, _FakeCollection] = {}
+
+    def __getitem__(self, name: str) -> _FakeCollection:
+        if name not in self._cols:
+            self._cols[name] = _FakeCollection()
+        return self._cols[name]
+
+
+class _FakeGridFS:
+    def __init__(self):
+        self.files: dict[ObjectId, bytes] = {}
+
+    async def upload_from_stream(self, filename: str, stream, metadata: dict | None = None) -> ObjectId:
+        oid = ObjectId()
+        self.files[oid] = stream.read()
+        return oid
+
+    async def download_to_stream(self, file_id: ObjectId, buf) -> None:
+        buf.write(self.files[file_id])
+
+    async def delete(self, file_id: ObjectId) -> None:
+        self.files.pop(file_id, None)
+
+
+def _build_test_client() -> tuple[TestClient, _FakeDB, _FakeGridFS]:
+    fake_db = _FakeDB()
+    fake_fs = _FakeGridFS()
+    now = datetime.now(timezone.utc)
+    fake_db["users"].docs.extend(
+        [
+            {
+                "_id": ObjectId(),
+                "username": "staff1",
+                "email": "staff1@example.org",
+                "full_name": "Staff One",
+                "role": "staff",
+                "password_hash": hash_password("TestStaffPass123!"),
+                "is_active": True,
+                "created_at": now,
+                "updated_at": now,
+            },
+            {
+                "_id": ObjectId(),
+                "username": "admin1",
+                "email": "admin1@example.org",
+                "full_name": "Admin One",
+                "role": "admin",
+                "password_hash": hash_password("TestAdminPass123!"),
+                "is_active": True,
+                "created_at": now,
+                "updated_at": now,
+            },
+        ]
+    )
+
+    app = create_app()
+    test_settings = Settings(
+        jwt_secret_key="test-secret-key-at-least-32-chars-long",
+        ephemeris_provider="skyfield_jpl",
+        ephemeris_data_path="ephemeris_data",
+        geocoding_provider="offline_fallback",
+    )
+    app.dependency_overrides[get_settings] = lambda: test_settings
+    app.dependency_overrides[_db_dep] = lambda: fake_db
+    app.dependency_overrides[_gridfs_dep] = lambda: fake_fs
+    return TestClient(app), fake_db, fake_fs
+
+
+def test_full_staff_kundli_workflow():
+    client, fake_db, fake_fs = _build_test_client()
+
+    # Unauthenticated request must fail
+    assert client.get("/api/kundlis").status_code == 401
+
+    # Invalid login fails cleanly
+    bad = client.post("/api/auth/login", json={"identifier": "staff1", "password": "wrong"})
+    assert bad.status_code == 401
+
+    # Valid login sets HttpOnly cookie
+    login = client.post("/api/auth/login", json={"identifier": "staff1", "password": "TestStaffPass123!"})
+    assert login.status_code == 200
+    assert login.json()["user"]["username"] == "staff1"
+
+    # Search location (offline fallback)
+    loc_resp = client.post("/api/locations/search", json={"query": "Prayagraj", "limit": 3})
+    assert loc_resp.status_code == 200
+    prayagraj = loc_resp.json()["results"][0]
+    assert prayagraj["timezone"] == "Asia/Kolkata"
+
+    # Generate Kundli
+    gen_resp = client.post(
+        "/api/kundlis/generate",
+        json={
+            "person_name": "Rahul Sharma",
+            "birth_date": "1994-03-21",
+            "birth_time": "06:45",
+            "birth_time_status": "exact",
+            "location": prayagraj,
+            "reference_number": "VJ-01",
+            "notes": "Sample test",
+        },
+    )
+    assert gen_resp.status_code == 200
+    gen_data = gen_resp.json()
+    temp_id = gen_data["temp_id"]
+    assert gen_data["suggested_filename"] == "Kundli_Rahul_Sharma.pdf"
+
+    # Preview temp PDF
+    pdf_resp = client.get(f"/api/kundlis/temp/{temp_id}/pdf")
+    assert pdf_resp.status_code == 200
+    assert pdf_resp.headers["content-type"] == "application/pdf"
+    assert pdf_resp.content.startswith(b"%PDF")
+
+    # Save Kundli under custom name
+    save_resp = client.post(
+        "/api/kundlis",
+        json={"temp_id": temp_id, "saved_name": "Rahul Sharma Prayagraj"},
+    )
+    assert save_resp.status_code == 201
+    saved = save_resp.json()
+    assert saved["filename"] == "Kundli_Rahul_Sharma_Prayagraj.pdf"
+    kundli_id = saved["id"]
+
+    # Temp record should now be removed
+    assert client.get(f"/api/kundlis/temp/{temp_id}/pdf").status_code == 404
+
+    # Search Saved Kundlis
+    list_resp = client.get("/api/kundlis?q=Rahul")
+    assert list_resp.status_code == 200
+    assert list_resp.json()["total"] == 1
+
+    # Rename Saved Kundli
+    ren_resp = client.patch(f"/api/kundlis/{kundli_id}", json={"saved_name": "Rahul S Updated"})
+    assert ren_resp.status_code == 200
+    assert ren_resp.json()["filename"] == "Kundli_Rahul_S_Updated.pdf"
+
+    # Generate second temporary Kundli and verify Clear All discards temp without touching saved Kundlis
+    gen2 = client.post(
+        "/api/kundlis/generate",
+        json={
+            "person_name": "Temporary Person",
+            "birth_date": "1995-07-10",
+            "birth_time": "14:00",
+            "birth_time_status": "exact",
+            "location": prayagraj,
+        },
+    ).json()
+    temp_id2 = gen2["temp_id"]
+    del_temp = client.delete(f"/api/kundlis/temp/{temp_id2}")
+    assert del_temp.status_code == 200
+    assert len(fake_db["temp_kundlis"].docs) == 0
+    assert client.get("/api/kundlis").json()["total"] == 1
+
+    # Staff cannot update organization settings (403)
+    put_staff = client.put(
+        "/api/settings",
+        json={
+            "organization_name": "Hacked Org",
+            "calculation_conventions": {},
+        },
+    )
+    assert put_staff.status_code == 403
+
+    # WhatsApp Business API returns 501 when unconfigured
+    wa_resp = client.post(
+        f"/api/kundlis/{kundli_id}/whatsapp",
+        json={"recipient_phone": "+919876543210", "recipient_consent_confirmed": True},
+    )
+    assert wa_resp.status_code == 501
+
+    # Delete saved Kundli cleans up both DB doc and GridFS file
+    del_saved = client.delete(f"/api/kundlis/{kundli_id}")
+    assert del_saved.status_code == 200
+    assert len(fake_fs.files) == 0
+
+    # Logout revokes session
+    assert client.post("/api/auth/logout").status_code == 200
+    assert client.get("/api/auth/me").status_code == 401
