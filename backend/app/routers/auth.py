@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+# pyrefly: ignore[missing-import]
 from pymongo.asynchronous.database import AsyncDatabase
 
 from app.config import Settings, get_settings

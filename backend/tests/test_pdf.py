@@ -61,6 +61,7 @@ def test_pdf_generation_a4_and_isolation():
     assert "Rahul Sharma" in full_text1
     assert "Vedic Jyotish Sansthan Prayagraj" in full_text1
     assert "Page 1 of" in full_text1
+    assert len(page0.images) >= 1
 
     # Second person must not contain first person's name or reference
     req2 = GenerateKundliRequest(

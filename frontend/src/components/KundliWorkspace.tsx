@@ -17,7 +17,6 @@ import {
   RotateCcw,
   Search,
   Send,
-  Sparkles,
   User,
 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -99,11 +98,11 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
         setRecent(res.items);
         setTotalSaved(res.total);
       })
-      .catch(() => {});
+      .catch(() => { });
   };
 
   useEffect(() => {
-    api.getCapabilities().then(setCapabilities).catch(() => {});
+    api.getCapabilities().then(setCapabilities).catch(() => { });
     loadRecent();
   }, []);
 
@@ -191,7 +190,7 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
     }
 
     if (generated?.temp_id && !savedRecord) {
-      api.discardTempKundli(generated.temp_id).catch(() => {});
+      api.discardTempKundli(generated.temp_id).catch(() => { });
     }
 
     setGenerating(true);
@@ -284,8 +283,8 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
   const activePdfUrl = savedRecord
     ? `/api/kundlis/${savedRecord.id}/pdf`
     : generated
-    ? `/api/kundlis/temp/${generated.temp_id}/pdf`
-    : "";
+      ? `/api/kundlis/temp/${generated.temp_id}/pdf`
+      : "";
   const activeFilename = savedRecord ? savedRecord.filename : generated?.suggested_filename || "Kundli.pdf";
 
   const handleWhatsAppShare = async () => {
@@ -325,14 +324,17 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-2">
       {/* Main New Kundli Horizontal Card (matches reference design) */}
-      <section className="rounded-2xl border border-amber-200/80 bg-white p-6 shadow-sm sm:p-8">
+      <section className="rounded-2xl border border-amber-200/80 bg-white p-4 shadow-sm sm:px-6 sm:py-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-amber-300/80 text-stone-900">
-              <Sparkles className="h-4 w-4" />
-            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={orgSettings.has_logo ? "/api/settings/logo" : "/images/vjsp-logo.png"}
+              alt={orgSettings.organization_name}
+              className="h-10 w-10 shrink-0 rounded-full object-contain drop-shadow-xs"
+            />
             <div>
               <h1 className="text-lg font-bold tracking-tight text-stone-900 sm:text-xl">New Kundli</h1>
               <p className="text-xs text-stone-500">
@@ -365,7 +367,7 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
           </div>
         )}
 
-        <form onSubmit={validateAndGenerate} className="mt-6 space-y-5" noValidate>
+        <form onSubmit={validateAndGenerate} className="mt-3 space-y-3" noValidate>
           {/* Row 1: Full Name (full width) */}
           <div>
             <label htmlFor="person_name" className="block text-sm font-medium text-stone-700">
@@ -392,22 +394,20 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
                 <button
                   type="button"
                   onClick={() => setGender("male")}
-                  className={`flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-medium transition ${
-                    gender === "male"
-                      ? "border-amber-400 bg-amber-100/80 text-stone-900 font-semibold shadow-2xs"
-                      : "border-stone-200 bg-white text-stone-700 hover:bg-stone-50"
-                  }`}
+                  className={`flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-medium transition ${gender === "male"
+                    ? "border-amber-400 bg-amber-100/80 text-stone-900 font-semibold shadow-2xs"
+                    : "border-stone-200 bg-white text-stone-700 hover:bg-stone-50"
+                    }`}
                 >
                   <span aria-hidden="true">♂</span> Male
                 </button>
                 <button
                   type="button"
                   onClick={() => setGender("female")}
-                  className={`flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-medium transition ${
-                    gender === "female"
-                      ? "border-amber-400 bg-amber-100/80 text-stone-900 font-semibold shadow-2xs"
-                      : "border-stone-200 bg-white text-stone-700 hover:bg-stone-50"
-                  }`}
+                  className={`flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-medium transition ${gender === "female"
+                    ? "border-amber-400 bg-amber-100/80 text-stone-900 font-semibold shadow-2xs"
+                    : "border-stone-200 bg-white text-stone-700 hover:bg-stone-50"
+                    }`}
                 >
                   <span aria-hidden="true">♀</span> Female
                 </button>
@@ -632,7 +632,7 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
           <button
             type="submit"
             disabled={generating}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#E7C648] px-6 py-3.5 text-sm font-semibold text-stone-950 shadow-xs transition hover:bg-[#DBB62C] disabled:opacity-60"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#E7C648] px-6 py-3 text-sm font-semibold text-stone-950 shadow-xs transition hover:bg-[#DBB62C] disabled:opacity-60"
           >
             {generating ? "Calculating & Rendering PDF..." : "Generate Kundli"}
             <ArrowRight className="h-4 w-4" />
@@ -641,57 +641,57 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
       </section>
 
       {/* Horizontal Active Calculation Profile Strip */}
-      <section className="rounded-2xl border border-stone-200 bg-white px-5 py-4 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-100">
+      <section className="rounded-xl border border-stone-200 bg-white px-4 py-2 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-1.5">
           <div className="flex items-center gap-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-500">
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
               Active Calculation Profile
             </h2>
             {orgSettings.calculation_conventions.reviewer_confirmed ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
                 <CheckCircle2 className="h-3 w-3" /> Confirmed
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-900">
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-900">
                 Provisional
               </span>
             )}
           </div>
-          <Link href="/settings" className="inline-flex items-center gap-1 text-xs font-semibold text-terracotta hover:underline">
+          <Link href="/settings" className="inline-flex items-center gap-1 text-[11px] font-semibold text-terracotta hover:underline">
             Configure Settings <ArrowRight className="h-3 w-3" />
           </Link>
         </div>
 
-        <dl className="mt-3 grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
+        <dl className="mt-1.5 grid grid-cols-2 gap-2.5 text-xs md:grid-cols-4">
           <div>
-            <dt className="text-xs text-stone-500">Zodiac / Ayanamsha</dt>
-            <dd className="mt-0.5 font-semibold capitalize text-stone-900">
+            <dt className="text-[11px] text-stone-500">Zodiac / Ayanamsha</dt>
+            <dd className="font-semibold capitalize text-stone-900">
               Sidereal ({orgSettings.calculation_conventions.ayanamsha.replace("_", " ")})
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-stone-500">House System</dt>
-            <dd className="mt-0.5 font-semibold capitalize text-stone-900">
+            <dt className="text-[11px] text-stone-500">House System</dt>
+            <dd className="font-semibold capitalize text-stone-900">
               {orgSettings.calculation_conventions.house_system.replace(/_/g, " ")}
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-stone-500">Lunar Node</dt>
-            <dd className="mt-0.5 font-semibold capitalize text-stone-900">
+            <dt className="text-[11px] text-stone-500">Lunar Node</dt>
+            <dd className="font-semibold capitalize text-stone-900">
               {orgSettings.calculation_conventions.lunar_node}
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-stone-500">Chart Style &amp; Dasha</dt>
-            <dd className="mt-0.5 font-semibold capitalize text-stone-900">
+            <dt className="text-[11px] text-stone-500">Chart Style &amp; Dasha</dt>
+            <dd className="font-semibold capitalize text-stone-900">
               {orgSettings.calculation_conventions.chart_style.replace("_", " ")} • Vimshottari
             </dd>
           </div>
         </dl>
 
         {(!orgSettings.calculation_conventions.reviewer_confirmed || !orgSettings.has_logo) && (
-          <div className="mt-3 flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
-            <AlertCircle className="h-4 w-4 shrink-0 text-amber-700" />
+          <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+            <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-700" />
             <span>
               {!orgSettings.calculation_conventions.reviewer_confirmed &&
                 "Vedic calculation conventions await astrologer reviewer sign-off. "}
@@ -769,7 +769,7 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
                 type="button"
                 onClick={() => {
                   if (generated?.temp_id && !savedRecord) {
-                    api.discardTempKundli(generated.temp_id).catch(() => {});
+                    api.discardTempKundli(generated.temp_id).catch(() => { });
                   }
                   setGenerated(null);
                   setSavedRecord(null);

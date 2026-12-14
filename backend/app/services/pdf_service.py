@@ -2,6 +2,7 @@
 
 from datetime import date
 from io import BytesIO
+from pathlib import Path
 from reportlab.graphics.shapes import Drawing, Line, Rect, String
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -22,6 +23,8 @@ from app.models.kundli import BirthLocationInput, CalculationMetadata, ChartData
 from app.models.settings import OrganizationSettings
 
 SIGN_SHORT = ["Ar", "Ta", "Ge", "Ca", "Le", "Vi", "Li", "Sc", "Sg", "Cp", "Aq", "Pi"]
+_DEFAULT_LOGO_PATH = Path(__file__).resolve().parent.parent / "assets" / "vjsp-logo.png"
+_DEFAULT_LOGO_BYTES: bytes | None = _DEFAULT_LOGO_PATH.read_bytes() if _DEFAULT_LOGO_PATH.exists() else None
 
 
 class NumberedCanvas(canvas.Canvas):
@@ -31,7 +34,7 @@ class NumberedCanvas(canvas.Canvas):
         super().__init__(*args, **kwargs)
         self._saved_page_states: list[dict] = []
         self._org_settings = org_settings
-        self._logo_bytes = logo_bytes
+        self._logo_bytes = logo_bytes if logo_bytes else _DEFAULT_LOGO_BYTES
 
     def showPage(self):
         self._saved_page_states.append(dict(self.__dict__))
@@ -63,26 +66,36 @@ class NumberedCanvas(canvas.Canvas):
         if self._logo_bytes:
             try:
                 img = ImageReader(BytesIO(self._logo_bytes))
-                self.drawImage(img, 15 * mm, top_y - 12 * mm, width=14 * mm, height=14 * mm, preserveAspectRatio=True, mask="auto")
-                text_x = 32 * mm
+                self.drawImage(
+                    img,
+                    15 * mm,
+                    top_y - 12 * mm,
+                    width=13 * mm,
+                    height=13 * mm,
+                    preserveAspectRatio=True,
+                    mask="auto",
+                )
+                text_x = 30.5 * mm
             except Exception:
                 pass
 
+        sub_parts = [p for p in [self._org_settings.tagline, self._org_settings.address] if p]
+        title_y = top_y - 4.5 * mm if sub_parts else top_y - 7.1 * mm
+
         self.setFillColor(primary)
         self.setFont("Helvetica-Bold", 13)
-        self.drawString(text_x, top_y - 3 * mm, self._org_settings.organization_name)
+        self.drawString(text_x, title_y, self._org_settings.organization_name)
 
-        sub_parts = [p for p in [self._org_settings.tagline, self._org_settings.address] if p]
         if sub_parts:
             self.setFillColor(muted)
             self.setFont("Helvetica", 8)
-            self.drawString(text_x, top_y - 8 * mm, " | ".join(sub_parts)[:95])
+            self.drawString(text_x, top_y - 9.5 * mm, " | ".join(sub_parts)[:95])
 
         contact_parts = [p for p in [self._org_settings.phone, self._org_settings.email, self._org_settings.website] if p]
         if contact_parts:
             self.setFillColor(muted)
             self.setFont("Helvetica", 7.5)
-            self.drawRightString(width - 16 * mm, top_y - 3 * mm, " • ".join(contact_parts)[:70])
+            self.drawRightString(width - 16 * mm, title_y, " • ".join(contact_parts)[:70])
 
         self.setStrokeColor(primary)
         self.setLineWidth(1.0)
