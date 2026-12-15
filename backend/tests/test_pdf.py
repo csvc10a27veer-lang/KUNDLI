@@ -59,6 +59,7 @@ def test_pdf_generation_a4_and_isolation():
     assert 838 <= float(page0.mediabox.height) <= 846
     full_text1 = "\n".join(p.extract_text() or "" for p in reader1.pages)
     assert "Rahul Sharma" in full_text1
+    assert "06:45 AM" in full_text1
     assert "Vedic Jyotish Sansthan Prayagraj" in full_text1
     assert "Page 1 of" in full_text1
 

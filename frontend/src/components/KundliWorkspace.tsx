@@ -50,13 +50,57 @@ interface KundliWorkspaceProps {
   orgSettings: OrganizationSettings;
 }
 
+const HOURS_12 = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, "0"));
+const MINUTES_60 = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, "0"));
+
+function to24HourTime(hour12: string, minute: string, second: string, period: "AM" | "PM"): string | null {
+  if (!hour12 && !minute) return null;
+  if (!hour12 || !minute) return null;
+  let h = Number(hour12);
+  if (period === "AM") {
+    if (h === 12) h = 0;
+  } else {
+    if (h !== 12) h += 12;
+  }
+  return `${String(h).padStart(2, "0")}:${minute}:${second || "00"}`;
+}
+
+function parseManualBirthDate(raw: string): string | null {
+  const cleaned = raw.trim();
+  if (!cleaned) return null;
+  const match = cleaned.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/);
+  if (!match) return null;
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const year = Number(match[3]);
+  if (year < 1800 || year > 2150 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (dt.getUTCFullYear() !== year || dt.getUTCMonth() !== month - 1 || dt.getUTCDate() !== day) {
+    return null;
+  }
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function formatIsoToDisplayDate(iso: string): string {
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return "";
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
 export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
   // Birth form inputs (never cached in browser storage)
   const [personName, setPersonName] = useState("");
   const [gender, setGender] = useState<GenderOption>("male");
   const [birthDate, setBirthDate] = useState("");
+  const [birthDateText, setBirthDateText] = useState("");
+  const datePickerRef = useRef<HTMLInputElement | null>(null);
   const [birthTimeStatus, setBirthTimeStatus] = useState<BirthTimeStatus>("exact");
-  const [birthTime, setBirthTime] = useState("");
+  const [birthHour12, setBirthHour12] = useState("");
+  const [birthMinute, setBirthMinute] = useState("");
+  const [birthSecond, setBirthSecond] = useState("00");
+  const [birthPeriod, setBirthPeriod] = useState<"AM" | "PM">("AM");
   const [placeQuery, setPlaceQuery] = useState("");
   const [placeCandidates, setPlaceCandidates] = useState<LocationCandidate[]>([]);
   const [placeWarnings, setPlaceWarnings] = useState<string[]>([]);
@@ -176,14 +220,25 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
       setFormError("Full name is required (at least 2 characters).");
       return;
     }
-    if (!birthDate) {
+    const resolvedBirthDate = parseManualBirthDate(birthDateText) || birthDate;
+    if (!birthDateText.trim() && !birthDate) {
       setFormError("Birth date is required.");
       return;
     }
+    if (!resolvedBirthDate) {
+      setFormError("Please enter a valid birth date in DD/MM/YYYY format (year 1800–2150).");
+      return;
+    }
 
+    if ((birthHour12 && !birthMinute) || (!birthHour12 && birthMinute)) {
+      setFormError("Please select both hour and minute for birth time, or leave both blank if unknown.");
+      return;
+    }
+
+    const formatted24Time = to24HourTime(birthHour12, birthMinute, birthSecond, birthPeriod);
     // Treat blank birth time as unknown automatically if user didn't enter a time
     const effectiveStatus: BirthTimeStatus =
-      birthTimeStatus === "unknown" || !birthTime.trim() ? "unknown" : birthTimeStatus;
+      birthTimeStatus === "unknown" || !formatted24Time ? "unknown" : birthTimeStatus;
 
     if (!hasSelectedLocation || !selectedLocation.city.trim() || !selectedLocation.country.trim() || !selectedLocation.timezone.trim()) {
       setFormError("Please search and select a valid birthplace (with coordinates and time zone).");
@@ -200,8 +255,8 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
       const res = await api.generateKundli({
         person_name: personName.trim(),
         gender,
-        birth_date: birthDate,
-        birth_time: effectiveStatus === "unknown" ? null : birthTime,
+        birth_date: resolvedBirthDate,
+        birth_time: effectiveStatus === "unknown" ? null : formatted24Time,
         birth_time_status: effectiveStatus,
         location: {
           ...selectedLocation,
@@ -235,8 +290,12 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
     setPersonName("");
     setGender("male");
     setBirthDate("");
+    setBirthDateText("");
     setBirthTimeStatus("exact");
-    setBirthTime("");
+    setBirthHour12("");
+    setBirthMinute("");
+    setBirthSecond("00");
+    setBirthPeriod("AM");
     setPlaceQuery("");
     setPlaceCandidates([]);
     setPlaceWarnings([]);
@@ -416,17 +475,73 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
 
             <div>
               <label htmlFor="birth_date" className="block text-sm font-medium text-stone-700">
-                Birth date
+                Birth date <span className="text-xs font-normal text-stone-400">DD/MM/YYYY or calendar</span>
               </label>
-              <div className="relative mt-1.5">
-                <Calendar className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-amber-700/70" />
+              <div className="relative mt-1.5 flex items-center rounded-xl border border-stone-200 bg-white focus-within:border-amber-400 focus-within:ring-2 focus-within:ring-amber-200">
+                <Calendar className="pointer-events-none ml-3.5 h-4 w-4 shrink-0 text-amber-700/70" />
                 <input
                   id="birth_date"
-                  type="date"
-                  value={birthDate}
-                  onChange={(e) => setBirthDate(e.target.value)}
-                  className="w-full rounded-xl border border-stone-200 bg-white py-2.5 pl-10 pr-4 text-sm text-stone-900 focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200"
+                  type="text"
+                  inputMode="numeric"
+                  value={birthDateText}
+                  onChange={(e) => {
+                    const prevLen = birthDateText.length;
+                    let val = e.target.value.replace(/[^\d\/.\-]/g, "");
+                    // Gentle auto-slash when typing digits forward
+                    if (val.length > prevLen) {
+                      const digitsOnly = val.replace(/\D/g, "").slice(0, 8);
+                      if (digitsOnly.length >= 5 && !val.includes("/") && !val.includes("-")) {
+                        val = `${digitsOnly.slice(0, 2)}/${digitsOnly.slice(2, 4)}/${digitsOnly.slice(4)}`;
+                      } else if (digitsOnly.length === 2 && val.length === 2) {
+                        val = `${digitsOnly}/`;
+                      } else if (digitsOnly.length === 4 && val.length === 5 && val[2] === "/") {
+                        val = `${digitsOnly.slice(0, 2)}/${digitsOnly.slice(2, 4)}/`;
+                      }
+                    }
+                    setBirthDateText(val);
+                    const parsed = parseManualBirthDate(val);
+                    setBirthDate(parsed || "");
+                  }}
+                  placeholder="DD/MM/YYYY"
+                  maxLength={10}
+                  className="w-full bg-transparent py-2.5 pl-2.5 pr-2 text-sm text-stone-900 placeholder:text-stone-400 focus:outline-none"
                 />
+                <div className="relative mr-1.5 flex shrink-0 items-center">
+                  <button
+                    type="button"
+                    aria-label="Open calendar date picker"
+                    onClick={() => {
+                      const el = datePickerRef.current as (HTMLInputElement & { showPicker?: () => void }) | null;
+                      if (el?.showPicker) {
+                        try {
+                          el.showPicker();
+                        } catch {
+                          el.focus();
+                        }
+                      } else {
+                        el?.focus();
+                      }
+                    }}
+                    className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-amber-50"
+                  >
+                    <Calendar className="h-3.5 w-3.5 text-amber-800" />
+                  </button>
+                  <input
+                    ref={datePickerRef}
+                    type="date"
+                    aria-label="Calendar date picker"
+                    min="1800-01-01"
+                    max="2150-12-31"
+                    value={birthDate}
+                    onChange={(e) => {
+                      const iso = e.target.value;
+                      setBirthDate(iso);
+                      setBirthDateText(formatIsoToDisplayDate(iso));
+                    }}
+                    tabIndex={-1}
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  />
+                </div>
               </div>
             </div>
           </div>
@@ -444,7 +559,11 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
                   onChange={(e) => {
                     const next = e.target.value as BirthTimeStatus;
                     setBirthTimeStatus(next);
-                    if (next === "unknown") setBirthTime("");
+                    if (next === "unknown") {
+                      setBirthHour12("");
+                      setBirthMinute("");
+                      setBirthSecond("00");
+                    }
                   }}
                   className="rounded-lg border border-stone-200 bg-stone-50 px-2 py-0.5 text-xs text-stone-700"
                 >
@@ -453,25 +572,89 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
                   <option value="unknown">Unknown</option>
                 </select>
               </div>
-              <div className="relative mt-1.5">
-                <Clock className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-amber-700/70" />
-                <input
+              <div className="mt-1.5 flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-1.5 focus-within:border-amber-400 focus-within:ring-2 focus-within:ring-amber-200">
+                <Clock className="h-4 w-4 shrink-0 text-amber-700/70" />
+                <select
                   id="birth_time"
-                  type="time"
-                  step="1"
+                  aria-label="Birth hour (12-hour)"
                   disabled={birthTimeStatus === "unknown"}
-                  value={birthTime}
+                  value={birthHour12}
                   onChange={(e) => {
-                    setBirthTime(e.target.value);
+                    setBirthHour12(e.target.value);
                     if (birthTimeStatus === "unknown") setBirthTimeStatus("exact");
                   }}
-                  className="w-full rounded-xl border border-stone-200 bg-white py-2.5 pl-10 pr-4 text-sm text-stone-900 disabled:bg-stone-50 disabled:text-stone-400 focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200"
-                />
+                  className="bg-transparent py-1 text-sm text-stone-900 focus:outline-none disabled:text-stone-400"
+                >
+                  <option value="">HH</option>
+                  {HOURS_12.map((h) => (
+                    <option key={h} value={h}>
+                      {h}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-stone-400">:</span>
+                <select
+                  aria-label="Birth minute"
+                  disabled={birthTimeStatus === "unknown"}
+                  value={birthMinute}
+                  onChange={(e) => {
+                    setBirthMinute(e.target.value);
+                    if (birthTimeStatus === "unknown") setBirthTimeStatus("exact");
+                  }}
+                  className="bg-transparent py-1 text-sm text-stone-900 focus:outline-none disabled:text-stone-400"
+                >
+                  <option value="">MM</option>
+                  {MINUTES_60.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-stone-400">:</span>
+                <select
+                  aria-label="Birth second"
+                  disabled={birthTimeStatus === "unknown"}
+                  value={birthSecond}
+                  onChange={(e) => setBirthSecond(e.target.value)}
+                  className="bg-transparent py-1 text-sm text-stone-600 focus:outline-none disabled:text-stone-400"
+                >
+                  {MINUTES_60.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+                <div className="ml-auto inline-flex rounded-lg border border-stone-200 bg-stone-50 p-0.5">
+                  <button
+                    type="button"
+                    disabled={birthTimeStatus === "unknown"}
+                    onClick={() => setBirthPeriod("AM")}
+                    className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                      birthPeriod === "AM"
+                        ? "bg-amber-200 text-stone-950 shadow-2xs"
+                        : "text-stone-600 hover:text-stone-900"
+                    } disabled:opacity-50`}
+                  >
+                    AM
+                  </button>
+                  <button
+                    type="button"
+                    disabled={birthTimeStatus === "unknown"}
+                    onClick={() => setBirthPeriod("PM")}
+                    className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                      birthPeriod === "PM"
+                        ? "bg-amber-200 text-stone-950 shadow-2xs"
+                        : "text-stone-600 hover:text-stone-900"
+                    } disabled:opacity-50`}
+                  >
+                    PM
+                  </button>
+                </div>
               </div>
               <p className="mt-1.5 text-xs text-stone-500">
                 Exact birth time fixes the Lagna - it sharpens every placement in your chart.
               </p>
-              {(birthTimeStatus === "unknown" || (birthTimeStatus === "approximate") || (!birthTime && birthDate)) && (
+              {(birthTimeStatus === "unknown" || birthTimeStatus === "approximate" || (!(birthHour12 && birthMinute) && birthDate)) && (
                 <p className="mt-1 flex items-center gap-1 text-xs text-amber-800">
                   <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                   {birthTimeStatus === "approximate"

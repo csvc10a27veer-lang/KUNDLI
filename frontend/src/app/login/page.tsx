@@ -8,7 +8,7 @@ import type { PublicBranding } from "@/types";
 
 function LoginFormContent() {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  const searchParams = useSearchParams(); 
   const reason = searchParams.get("reason");
 
   const [branding, setBranding] = useState<PublicBranding>({

@@ -245,6 +245,16 @@ def _build_south_indian_chart(
     return d
 
 
+def _format_12h_time(time_str: str) -> str:
+    """Format 24-hour HH:MM[:SS] string as 12-hour AM/PM for PDF display."""
+    parts = [int(p) for p in time_str.split(":")]
+    h, m = parts[0], parts[1]
+    s = parts[2] if len(parts) == 3 else 0
+    period = "AM" if h < 12 else "PM"
+    h12 = h % 12 or 12
+    return f"{h12:02d}:{m:02d} {period}" if s == 0 else f"{h12:02d}:{m:02d}:{s:02d} {period}"
+
+
 def generate_kundli_pdf(
     person_name: str,
     birth_date: date,
@@ -323,9 +333,9 @@ def generate_kundli_pdf(
     if "birth_details" in sections:
         story.append(Paragraph("Birth & Chart Particulars", h_section))
         time_display = (
-            f"{birth_time} ({birth_time_status})"
+            f"{_format_12h_time(birth_time)} ({birth_time_status})"
             if birth_time
-            else "Unknown (Noon reference 12:00:00 used)"
+            else "Unknown (Noon reference 12:00 PM used)"
         )
         name_display = f"{person_name} ({gender.title()})" if gender else person_name
         details_rows = [
