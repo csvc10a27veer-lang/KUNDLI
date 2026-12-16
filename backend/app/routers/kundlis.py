@@ -90,7 +90,7 @@ async def generate_kundli(
 ):
     """Validate birth details, run deterministic Vedic calculation, and render a temporary preview PDF."""
     await _cleanup_expired_temp_pdfs(db, bucket)
-    org_settings, logo_bytes = await load_org_settings_and_logo(db, bucket)
+    org_settings, logo_bytes = await load_org_settings_and_logo(db, bucket, for_pdf=True)
 
     try:
         calc_meta, chart_data, warnings = calculate_kundli(

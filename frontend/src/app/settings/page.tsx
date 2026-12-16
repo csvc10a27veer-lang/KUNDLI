@@ -1,10 +1,27 @@
 "use client";
 
-import { useState } from "react";
-import { CheckCircle2, ShieldAlert, Upload } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { CheckCircle2, FileText, Globe, RotateCcw, ShieldAlert, Trash2, Upload } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { api, ApiError } from "@/lib/api";
-import type { OrganizationSettings, UserPublic } from "@/types";
+import type { BrandingScope, OrganizationSettings, UserPublic } from "@/types";
+
+const ALLOWED_LOGO_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+const MAX_LOGO_BYTES = 2 * 1024 * 1024;
+
+function buildFormFromSaved(saved: OrganizationSettings): OrganizationSettings {
+  if (saved.branding_scope === "pdf_only") {
+    return {
+      ...saved,
+      organization_name: saved.pdf_organization_name || saved.organization_name,
+      tagline: saved.pdf_tagline,
+      address: saved.pdf_address,
+      phone: saved.pdf_phone,
+      email: saved.pdf_email,
+    };
+  }
+  return saved;
+}
 
 function SettingsForm({
   user,
@@ -16,11 +33,60 @@ function SettingsForm({
   onSaved: () => Promise<void>;
 }) {
   const isAdmin = user.role === "admin";
-  const [form, setForm] = useState<OrganizationSettings>(initial);
+  const [form, setForm] = useState<OrganizationSettings>(() => buildFormFromSaved(initial));
   const [saving, setSaving] = useState(false);
-  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [pendingLogoFile, setPendingLogoFile] = useState<File | null>(null);
+  const [pendingLogoPreviewUrl, setPendingLogoPreviewUrl] = useState<string | null>(null);
+  const [clearLogoRequested, setClearLogoRequested] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pendingLogoPreviewUrl) {
+        URL.revokeObjectURL(pendingLogoPreviewUrl);
+      }
+    };
+  }, [pendingLogoPreviewUrl]);
+
+  const savedCustomLogoActive =
+    initial.branding_scope === "pdf_only"
+      ? !initial.pdf_logo_cleared && (initial.pdf_has_logo || initial.has_logo)
+      : initial.has_logo;
+
+  const savedLogoUrl =
+    initial.branding_scope === "pdf_only"
+      ? `/api/settings/logo?scope=pdf&t=${encodeURIComponent(initial.updated_at || "1")}`
+      : `/api/settings/logo?t=${encodeURIComponent(initial.updated_at || "1")}`;
+
+  const previewLogoSrc = pendingLogoPreviewUrl
+    ? pendingLogoPreviewUrl
+    : clearLogoRequested
+      ? "/images/vjsp-logo.png"
+      : savedCustomLogoActive
+        ? savedLogoUrl
+        : "/images/vjsp-logo.png";
+
+  const logoStatusText = pendingLogoPreviewUrl
+    ? "New logo selected — original stays active until you click Save Settings."
+    : clearLogoRequested
+      ? "Logo clear selected — original logo stays active until you click Save Settings."
+      : savedCustomLogoActive
+        ? "Custom logo active"
+        : "Original default logo active";
+
+  const resetStagedLogo = () => {
+    if (pendingLogoPreviewUrl) {
+      URL.revokeObjectURL(pendingLogoPreviewUrl);
+    }
+    setPendingLogoFile(null);
+    setPendingLogoPreviewUrl(null);
+    setClearLogoRequested(false);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -29,6 +95,13 @@ function SettingsForm({
     setMessage(null);
     setError(null);
     try {
+      const scope: BrandingScope = form.branding_scope;
+      if (pendingLogoFile) {
+        await api.uploadLogo(pendingLogoFile, scope);
+      } else if (clearLogoRequested) {
+        await api.clearLogo(scope);
+      }
+
       const updated = await api.updateSettings({
         organization_name: form.organization_name,
         tagline: form.tagline,
@@ -39,12 +112,19 @@ function SettingsForm({
         primary_color: form.primary_color,
         secondary_color: form.secondary_color,
         accent_color: form.accent_color,
+        branding_scope: scope,
         ai_explanations_enabled: form.ai_explanations_enabled,
         calculation_conventions: form.calculation_conventions,
       });
-      setForm(updated);
+
+      resetStagedLogo();
+      setForm(buildFormFromSaved(updated));
       await onSaved();
-      setMessage("Organization branding and calculation conventions saved.");
+      setMessage(
+        scope === "pdf_only"
+          ? "Saved for generated PDFs only. Whole site branding stayed unchanged."
+          : "Saved across the whole site and generated PDFs."
+      );
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save settings.");
     } finally {
@@ -52,21 +132,44 @@ function SettingsForm({
     }
   };
 
-  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLogoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !isAdmin) return;
-    setUploadingLogo(true);
     setMessage(null);
     setError(null);
-    try {
-      const updated = await api.uploadLogo(file);
-      setForm(updated);
-      await onSaved();
-      setMessage("Organization logo uploaded successfully.");
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Logo upload failed.");
-    } finally {
-      setUploadingLogo(false);
+
+    if (!ALLOWED_LOGO_TYPES.has(file.type)) {
+      setError("Please select a PNG, JPEG, or WEBP logo image.");
+      e.target.value = "";
+      return;
+    }
+    if (file.size === 0 || file.size > MAX_LOGO_BYTES) {
+      setError("Logo file must be non-empty and under 2 MB.");
+      e.target.value = "";
+      return;
+    }
+
+    if (pendingLogoPreviewUrl) {
+      URL.revokeObjectURL(pendingLogoPreviewUrl);
+    }
+    setPendingLogoFile(file);
+    setPendingLogoPreviewUrl(URL.createObjectURL(file));
+    setClearLogoRequested(false);
+    e.target.value = "";
+  };
+
+  const handleStageClearLogo = () => {
+    if (!isAdmin) return;
+    setMessage(null);
+    setError(null);
+    if (pendingLogoPreviewUrl) {
+      URL.revokeObjectURL(pendingLogoPreviewUrl);
+    }
+    setPendingLogoFile(null);
+    setPendingLogoPreviewUrl(null);
+    setClearLogoRequested(true);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
     }
   };
 
@@ -77,7 +180,7 @@ function SettingsForm({
           Organization Branding &amp; Calculation Settings
         </h1>
         <p className="text-sm text-stone-600">
-          Configure official logo, contact details, PDF colors, and Vedic astrology reviewer conventions.
+          Configure logo, organization details, apply scope (PDF only or whole site), and Vedic calculation conventions.
         </p>
       </div>
 
@@ -100,31 +203,106 @@ function SettingsForm({
 
       <form onSubmit={handleSave} className="space-y-6">
         {/* Branding & Logo */}
-        <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-xs space-y-4">
+        <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-xs space-y-5">
           <h2 className="text-base font-semibold text-stone-900">Organization Identity &amp; PDF Branding</h2>
 
-          <div className="flex flex-wrap items-center gap-4 rounded-xl border border-stone-200 bg-parchment p-4">
-            {form.has_logo ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={`/api/settings/logo?t=${form.updated_at || "1"}`}
-                alt="Organization logo"
-                className="h-16 w-16 rounded-lg border border-stone-200 bg-white object-contain p-1"
-              />
-            ) : (
-              <div className="flex h-16 w-16 items-center justify-center rounded-lg border border-dashed border-stone-300 bg-white text-xs text-stone-400">
-                No Logo
-              </div>
+          {/* Scope selector: PDF only vs Whole site + PDF */}
+          <div className="space-y-2">
+            <label className="block text-sm font-medium text-stone-800">Apply Logo &amp; Organization Details To</label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                disabled={!isAdmin}
+                onClick={() => setForm({ ...form, branding_scope: "site_and_pdf" })}
+                className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition ${
+                  form.branding_scope === "site_and_pdf"
+                    ? "border-amber-500 bg-amber-50/70 ring-1 ring-amber-400"
+                    : "border-stone-200 bg-white hover:bg-stone-50"
+                } disabled:cursor-not-allowed disabled:opacity-70`}
+              >
+                <Globe className="mt-0.5 h-4 w-4 shrink-0 text-amber-800" />
+                <div>
+                  <div className="text-sm font-semibold text-stone-900">Whole Site &amp; PDFs</div>
+                  <p className="mt-0.5 text-xs text-stone-600">
+                    Updates logo, organization name, phone, and email on the whole website and all generated PDFs when saved.
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                disabled={!isAdmin}
+                onClick={() => setForm({ ...form, branding_scope: "pdf_only" })}
+                className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition ${
+                  form.branding_scope === "pdf_only"
+                    ? "border-amber-500 bg-amber-50/70 ring-1 ring-amber-400"
+                    : "border-stone-200 bg-white hover:bg-stone-50"
+                } disabled:cursor-not-allowed disabled:opacity-70`}
+              >
+                <FileText className="mt-0.5 h-4 w-4 shrink-0 text-amber-800" />
+                <div>
+                  <div className="text-sm font-semibold text-stone-900">Only for PDF</div>
+                  <p className="mt-0.5 text-xs text-stone-600">
+                    Updates logo, organization name, phone, and email only in generated PDFs; website stays unchanged when saved.
+                  </p>
+                </div>
+              </button>
+            </div>
+            {form.branding_scope === "pdf_only" && (
+              <p className="text-xs text-stone-600">
+                Website keeps: <span className="font-medium text-stone-800">{initial.organization_name}</span>
+                {initial.phone ? ` • ${initial.phone}` : ""}
+                {initial.email ? ` • ${initial.email}` : ""}
+              </p>
             )}
-            <div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4 rounded-xl border border-stone-200 bg-parchment p-4">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={previewLogoSrc}
+              alt="Logo preview"
+              className="h-16 w-16 rounded-lg border border-stone-200 bg-white object-contain p-1"
+            />
+            <div className="min-w-0 flex-1">
               <div className="text-sm font-medium text-stone-900">Organization Logo (PNG / JPEG / WEBP, max 2 MB)</div>
-              <p className="text-xs text-stone-500">Appears on the login page, dashboard, and every PDF header.</p>
+              <p className="text-xs text-stone-600">{logoStatusText}</p>
               {isAdmin && (
-                <label className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-800 hover:bg-stone-50">
-                  <Upload className="h-3.5 w-3.5" />
-                  {uploadingLogo ? "Uploading..." : "Upload Logo"}
-                  <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleLogoUpload} className="hidden" />
-                </label>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-800 hover:bg-stone-50">
+                    <Upload className="h-3.5 w-3.5" />
+                    Choose Logo
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handleLogoSelect}
+                      className="hidden"
+                    />
+                  </label>
+
+                  {(pendingLogoPreviewUrl || savedCustomLogoActive) && !clearLogoRequested && (
+                    <button
+                      type="button"
+                      onClick={handleStageClearLogo}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Clear Logo
+                    </button>
+                  )}
+
+                  {(pendingLogoFile !== null || clearLogoRequested) && (
+                    <button
+                      type="button"
+                      onClick={resetStagedLogo}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Keep Original
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           </div>

@@ -42,6 +42,9 @@ class CalculationConventions(BaseModel):
     confirmed_at: datetime | None = None
 
 
+BrandingScope = Literal["site_and_pdf", "pdf_only"]
+
+
 class OrganizationSettings(BaseModel):
     """Editable organization branding and calculation configuration."""
 
@@ -55,6 +58,14 @@ class OrganizationSettings(BaseModel):
     secondary_color: str = Field(default="#B45309", pattern=r"^#[0-9A-Fa-f]{6}$")
     accent_color: str = Field(default="#FFFBEB", pattern=r"^#[0-9A-Fa-f]{6}$")
     has_logo: bool = False
+    branding_scope: BrandingScope = "site_and_pdf"
+    pdf_organization_name: str = Field(default="", max_length=160)
+    pdf_tagline: str = Field(default="", max_length=200)
+    pdf_address: str = Field(default="", max_length=300)
+    pdf_phone: str = Field(default="", max_length=60)
+    pdf_email: str = Field(default="", max_length=120)
+    pdf_has_logo: bool = False
+    pdf_logo_cleared: bool = False
     ai_explanations_enabled: bool = False
     calculation_conventions: CalculationConventions = Field(default_factory=CalculationConventions)
     updated_at: datetime | None = None
@@ -70,5 +81,6 @@ class UpdateOrganizationSettingsRequest(BaseModel):
     primary_color: str = Field(default="#7C2D12", pattern=r"^#[0-9A-Fa-f]{6}$")
     secondary_color: str = Field(default="#B45309", pattern=r"^#[0-9A-Fa-f]{6}$")
     accent_color: str = Field(default="#FFFBEB", pattern=r"^#[0-9A-Fa-f]{6}$")
+    branding_scope: BrandingScope = "site_and_pdf"
     ai_explanations_enabled: bool = False
     calculation_conventions: CalculationConventions

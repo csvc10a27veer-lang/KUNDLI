@@ -419,7 +419,11 @@ export function KundliWorkspace({ user, orgSettings }: KundliWorkspaceProps) {
           <div className="flex items-center gap-3">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={orgSettings.has_logo ? "/api/settings/logo" : "/images/vjsp-logo.png"}
+              src={
+                orgSettings.has_logo
+                  ? `/api/settings/logo?t=${encodeURIComponent(orgSettings.updated_at || "1")}`
+                  : "/images/vjsp-logo.png"
+              }
               alt={orgSettings.organization_name}
               className="h-10 w-10 shrink-0 rounded-full object-contain drop-shadow-xs"
             />

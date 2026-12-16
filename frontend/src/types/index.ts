@@ -22,6 +22,7 @@ export interface PublicBranding {
   secondary_color: string;
   accent_color: string;
   has_logo: boolean;
+  updated_at?: string | null;
 }
 
 export interface CalculationConventions {
@@ -43,11 +44,21 @@ export interface CalculationConventions {
   confirmed_at?: string | null;
 }
 
+export type BrandingScope = "site_and_pdf" | "pdf_only";
+
 export interface OrganizationSettings extends PublicBranding {
   address: string;
   phone: string;
   email: string;
   website: string;
+  branding_scope: BrandingScope;
+  pdf_organization_name: string;
+  pdf_tagline: string;
+  pdf_address: string;
+  pdf_phone: string;
+  pdf_email: string;
+  pdf_has_logo: boolean;
+  pdf_logo_cleared: boolean;
   ai_explanations_enabled: boolean;
   calculation_conventions: CalculationConventions;
   updated_at?: string | null;

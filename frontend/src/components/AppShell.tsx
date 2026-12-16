@@ -9,6 +9,7 @@ import {
   LogOut,
   Mail,
   MapPin,
+  Menu,
   Phone,
   Settings as SettingsIcon,
   User,
@@ -60,6 +61,7 @@ export function AppShell({ children }: AppShellProps) {
   const [expiresAt, setExpiresAt] = useState<Date | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeFooterDoc, setActiveFooterDoc] = useState<FooterDocKey | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
@@ -81,6 +83,7 @@ export function AppShell({ children }: AppShellProps) {
   };
 
   useEffect(() => {
+    setMobileMenuOpen(false);
     loadSessionAndSettings();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname]);
@@ -120,7 +123,9 @@ export function AppShell({ children }: AppShellProps) {
     );
   }
 
-  const logoSrc = orgSettings.has_logo ? "/api/settings/logo" : "/images/vjsp-logo.png";
+  const logoSrc = orgSettings.has_logo
+    ? `/api/settings/logo?t=${encodeURIComponent(orgSettings.updated_at || "1")}`
+    : "/images/vjsp-logo.png";
   const footerAddress = orgSettings.address?.trim() || "Prayagraj, Uttar Pradesh, India";
   const footerEmail = orgSettings.email?.trim() || "support@vjsp.org";
   const footerPhone = orgSettings.phone?.trim() || "+91 98765 43210";
@@ -134,7 +139,7 @@ export function AppShell({ children }: AppShellProps) {
       }}
     >
       <header
-        className="sticky top-0 z-30 overflow-hidden text-white"
+        className="sticky top-0 z-30 overflow-hidden border-b-2 border-[#E5B95C]/90 text-white shadow-sm"
         style={{
           background:
             "linear-gradient(90deg, #430A0E 0%, #5F1218 28%, #6D181E 50%, #5F1218 72%, #430A0E 100%)",
@@ -146,45 +151,45 @@ export function AppShell({ children }: AppShellProps) {
           src="/images/corner-mandala.png"
           alt=""
           aria-hidden="true"
-          className="pointer-events-none absolute left-0 top-0 h-20 w-auto opacity-80"
+          className="pointer-events-none absolute left-0 top-0 h-14 w-auto opacity-80 sm:h-16"
         />
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src="/images/corner-mandala.png"
           alt=""
           aria-hidden="true"
-          className="pointer-events-none absolute right-0 top-0 h-20 w-auto -scale-x-100 opacity-80"
+          className="pointer-events-none absolute right-0 top-0 h-14 w-auto -scale-x-100 opacity-80 sm:h-16"
         />
 
-        <div className="relative z-10 mx-auto flex w-full max-w-[1400px] flex-wrap items-center justify-between gap-x-4 gap-y-2.5 px-4 pt-2.5 pb-1.5 sm:px-6 lg:flex-nowrap lg:px-8">
+        <div className="relative z-10 mx-auto flex w-full max-w-[1400px] items-center justify-between gap-3 px-4 py-1.5 sm:px-6 sm:py-2 lg:px-8">
           {/* Left: Circular seal logo + organization title */}
-          <div className="flex min-w-0 items-center gap-4">
-            <Link href="/dashboard" className="group flex min-w-0 items-center gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-4 lg:flex-initial">
+            <Link href="/dashboard" className="group flex min-w-0 items-center gap-2.5 sm:gap-3">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={logoSrc}
                 alt={orgSettings.organization_name}
-                className="h-14 w-14 shrink-0 rounded-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)] transition-transform group-hover:scale-105 sm:h-16 sm:w-16"
+                className="h-10 w-10 shrink-0 rounded-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)] transition-transform group-hover:scale-105 sm:h-11 sm:w-11 lg:h-12 lg:w-12"
               />
               <div className="min-w-0">
-                <span className="block truncate text-sm font-semibold tracking-tight text-white sm:text-base">
+                <span className="block truncate text-sm font-semibold tracking-tight text-white sm:text-[15px]">
                   {orgSettings.organization_name}
                 </span>
-                <span className="block truncate text-[11px] text-amber-200/80 sm:text-xs">
+                <span className="block truncate text-[10px] text-amber-200/80 sm:text-[11px]">
                   {orgSettings.tagline || "Kundli Generation & Archive Portal"}
                 </span>
               </div>
             </Link>
-            <div className="hidden h-7 w-px shrink-0 bg-amber-200/25 xl:block" aria-hidden="true" />
+            <div className="hidden h-6 w-px shrink-0 bg-amber-200/25 xl:block" aria-hidden="true" />
           </div>
 
-          {/* Center: Primary navigation */}
-          <nav className="flex shrink-0 items-center gap-1 sm:gap-1.5" aria-label="Primary navigation">
+          {/* Center: Primary navigation (desktop) */}
+          <nav className="hidden shrink-0 items-center gap-1.5 lg:flex" aria-label="Primary navigation">
             <Link
               href="/dashboard"
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition sm:px-3.5 ${
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition ${
                 pathname === "/dashboard"
-                  ? "bg-[#F3D37A] font-semibold text-[#3B0D11] shadow-xs"
+                  ? "bg-[#F3D37A] font-semibold text-[#3B0D11] shadow-sm"
                   : "text-amber-50/90 hover:bg-white/10 hover:text-white"
               }`}
             >
@@ -193,9 +198,9 @@ export function AppShell({ children }: AppShellProps) {
             </Link>
             <Link
               href="/saved"
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition sm:px-3.5 ${
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition ${
                 pathname === "/saved"
-                  ? "bg-[#F3D37A] font-semibold text-[#3B0D11] shadow-xs"
+                  ? "bg-[#F3D37A] font-semibold text-[#3B0D11] shadow-sm"
                   : "text-amber-50/90 hover:bg-white/10 hover:text-white"
               }`}
             >
@@ -206,30 +211,30 @@ export function AppShell({ children }: AppShellProps) {
               <Link
                 href="/settings"
                 title="Organization Branding & Calculation Settings"
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition sm:px-3.5 ${
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition ${
                   pathname === "/settings"
-                    ? "bg-[#F3D37A] font-semibold text-[#3B0D11] shadow-xs"
+                    ? "bg-[#F3D37A] font-semibold text-[#3B0D11] shadow-sm"
                     : "text-amber-50/90 hover:bg-white/10 hover:text-white"
                 }`}
               >
                 <SettingsIcon className="h-4 w-4 shrink-0" />
-                <span className="hidden md:inline">Settings</span>
+                <span>Settings</span>
               </Link>
             )}
           </nav>
 
-          {/* Right: user profile, sign out */}
-          <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
-            <div className="hidden h-7 w-px bg-amber-200/25 sm:block" aria-hidden="true" />
+          {/* Right: user profile & sign out (desktop) */}
+          <div className="hidden shrink-0 items-center gap-3 lg:flex">
+            <div className="h-7 w-px bg-amber-200/25" aria-hidden="true" />
             <div className="flex items-center gap-2.5">
-              <div className="hidden text-right leading-tight sm:block">
+              <div className="text-right leading-tight">
                 <div className="whitespace-nowrap text-xs font-semibold text-white">{user.full_name}</div>
                 <div className="text-[10px] font-medium uppercase tracking-wider text-[#F3D37A]">
                   {user.role === "user" ? "Member" : user.role}
                 </div>
               </div>
               <div
-                className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F3D37A] text-[#3B0D11] shadow-xs sm:flex"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F3D37A] text-[#3B0D11] shadow-sm"
                 aria-hidden="true"
               >
                 <User className="h-4 w-4" />
@@ -244,30 +249,97 @@ export function AppShell({ children }: AppShellProps) {
               Sign Out
             </button>
           </div>
+
+          {/* Mobile / tablet: three-line menu toggle */}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
+            aria-expanded={mobileMenuOpen}
+            className="inline-flex shrink-0 items-center justify-center rounded-lg border border-[#E5B95C] bg-[#F3D37A] p-2 text-[#3B0D11] shadow-sm transition hover:bg-[#F7DF97] active:scale-95 lg:hidden"
+          >
+            {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
         </div>
 
-        {/* Golden curved bottom wave */}
-        <svg
-          className="pointer-events-none relative z-10 block h-3 w-full"
-          viewBox="0 0 1440 24"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          <path
-            d="M0,4 C360,24 1080,24 1440,4 L1440,24 L0,24 Z"
-            fill="#FAF8F4"
-          />
-          <path
-            d="M0,4 C360,24 1080,24 1440,4"
-            fill="none"
-            stroke="#E5B95C"
-            strokeWidth="2.5"
-            strokeOpacity="0.85"
-          />
-        </svg>
+        {/* Mobile / tablet collapsible three-line menu */}
+        {mobileMenuOpen && (
+          <div className="relative z-10 mx-4 mt-1 mb-2.5 rounded-2xl border border-amber-200/25 bg-[#3B080C]/90 p-2.5 shadow-lg backdrop-blur-md sm:mx-6 lg:hidden">
+            <div className="mb-2 flex items-center gap-2.5 border-b border-amber-200/15 px-2 pb-2">
+              <div
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F3D37A] text-[#3B0D11]"
+                aria-hidden="true"
+              >
+                <User className="h-4 w-4" />
+              </div>
+              <div className="min-w-0 flex-1 leading-tight">
+                <div className="truncate text-xs font-semibold text-white">{user.full_name}</div>
+                <div className="text-[10px] font-medium uppercase tracking-wider text-[#F3D37A]">
+                  {user.role === "user" ? "Member" : user.role}
+                </div>
+              </div>
+            </div>
+
+            <nav className="flex flex-col gap-1" aria-label="Mobile navigation">
+              <Link
+                href="/dashboard"
+                onClick={() => setMobileMenuOpen(false)}
+                className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition ${
+                  pathname === "/dashboard"
+                    ? "bg-[#F3D37A] font-semibold text-[#3B0D11] shadow-sm"
+                    : "text-amber-50/90 hover:bg-white/10 hover:text-white"
+                }`}
+              >
+                <LayoutDashboard className="h-4 w-4 shrink-0" />
+                Dashboard
+              </Link>
+              <Link
+                href="/saved"
+                onClick={() => setMobileMenuOpen(false)}
+                className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition ${
+                  pathname === "/saved"
+                    ? "bg-[#F3D37A] font-semibold text-[#3B0D11] shadow-sm"
+                    : "text-amber-50/90 hover:bg-white/10 hover:text-white"
+                }`}
+              >
+                <BookMarked className="h-4 w-4 shrink-0" />
+                Saved Kundlis
+              </Link>
+              {user.role !== "user" && (
+                <Link
+                  href="/settings"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition ${
+                    pathname === "/settings"
+                      ? "bg-[#F3D37A] font-semibold text-[#3B0D11] shadow-sm"
+                      : "text-amber-50/90 hover:bg-white/10 hover:text-white"
+                  }`}
+                >
+                  <SettingsIcon className="h-4 w-4 shrink-0" />
+                  Settings
+                </Link>
+              )}
+            </nav>
+
+            <div className="mt-2 border-t border-amber-200/15 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setSignOutConfirmOpen(true);
+                }}
+                className="flex w-full items-center gap-2.5 rounded-xl border border-amber-200/30 bg-white/5 px-3 py-2 text-sm font-medium text-amber-50 transition hover:border-amber-200/60 hover:bg-white/15"
+              >
+                <LogOut className="h-4 w-4 shrink-0 text-[#F3D37A]" />
+                Sign Out
+              </button>
+            </div>
+          </div>
+        )}
+
       </header>
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-1.5 sm:px-6 sm:py-2">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-1 sm:px-6 sm:py-1.5">
         {children({
           user,
           orgSettings,
@@ -279,14 +351,11 @@ export function AppShell({ children }: AppShellProps) {
       </main>
 
       <footer className="relative mt-auto overflow-x-clip text-amber-50">
-        {/* Curved maroon footer backdrop fading cleanly behind the left temple sunset */}
-        <div
-          className="pointer-events-none absolute inset-0 z-0 sm:[mask-image:linear-gradient(90deg,transparent_0%,transparent_10%,black_21%,black_100%)] sm:[-webkit-mask-image:linear-gradient(90deg,transparent_0%,transparent_10%,black_21%,black_100%)]"
-          aria-hidden="true"
-        >
+        {/* Full-width arched maroon footer backdrop with golden top border */}
+        <div className="pointer-events-none absolute inset-0 z-0" aria-hidden="true">
           <svg
             className="h-full w-full"
-            viewBox="0 0 1440 120"
+            viewBox="0 0 1440 160"
             preserveAspectRatio="none"
           >
             <defs>
@@ -299,54 +368,84 @@ export function AppShell({ children }: AppShellProps) {
               </linearGradient>
             </defs>
             <path
-              d="M0,26 C360,2 1080,2 1440,20 L1440,120 L0,120 Z"
+              d="M0,18 Q720,-2 1440,18 L1440,160 L0,160 Z"
               fill="url(#vjsp-footer-bg)"
+            />
+            <path
+              d="M0,18 Q720,-2 1440,18"
+              fill="none"
+              stroke="#E5B95C"
+              strokeWidth="2.5"
+              strokeOpacity="0.9"
             />
           </svg>
         </div>
 
-        {/* Left Prayagraj riverside temple artwork from reference design */}
+        {/* Left Prayagraj riverside temple artwork cleanly inside the maroon footer */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src="/images/footer-temple.png"
           alt=""
           aria-hidden="true"
-          className="pointer-events-none absolute bottom-0 left-0 z-10 hidden h-[94px] w-auto select-none sm:block md:h-[104px]"
+          className="pointer-events-none absolute bottom-0 left-0 z-10 hidden h-[62px] w-auto select-none md:block lg:h-[68px]"
         />
 
-        <div className="relative z-20 mx-auto max-w-[1400px] px-4 pt-3 pb-1 sm:px-6 lg:px-8">
-          <div className="flex flex-col items-start justify-between gap-2.5 text-xs md:flex-row md:items-center md:pl-52 lg:pl-60">
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-              <div className="flex items-start gap-2.5">
-                <MapPin className="mt-0.5 h-4 w-4 shrink-0 fill-[#F3D37A] text-[#430A0E]" />
-                <div>
-                  <div className="font-semibold text-white">{orgSettings.organization_name}</div>
-                  <div className="text-[11px] text-amber-100/80">{footerAddress}</div>
+        <div className="relative z-20 mx-auto max-w-[1400px] px-4 pt-3.5 pb-2 md:px-6 md:pt-2.5 md:pb-1 lg:px-8">
+          {/* Mobile top centered diamond filigree ornament inside the red arch */}
+          <div className="mx-auto mb-1.5 flex max-w-xs items-center justify-center gap-2.5 md:hidden" aria-hidden="true">
+            <div className="h-px flex-1 bg-gradient-to-r from-transparent to-[#E5B95C]/70" />
+            <svg className="h-3 w-3 shrink-0 text-[#E5B95C]" viewBox="0 0 24 24" fill="none">
+              <path d="M12 2L14.3 5.3L12 8.6L9.7 5.3Z" stroke="currentColor" strokeWidth="1.6" />
+              <path d="M12 15.4L14.3 18.7L12 22L9.7 18.7Z" stroke="currentColor" strokeWidth="1.6" />
+              <path d="M2 12L5.3 9.7L8.6 12L5.3 14.3Z" stroke="currentColor" strokeWidth="1.6" />
+              <path d="M15.4 12L18.7 9.7L22 12L18.7 14.3Z" stroke="currentColor" strokeWidth="1.6" />
+              <circle cx="12" cy="12" r="1.3" fill="currentColor" />
+            </svg>
+            <div className="h-px flex-1 bg-gradient-to-l from-transparent to-[#E5B95C]/70" />
+          </div>
+
+          {/* Mobile: two-column row inside arch + centered legal row | Desktop: single horizontal row */}
+          <div className="flex flex-col items-center gap-1.5 text-xs md:flex-row md:items-center md:justify-between md:gap-4 md:pl-48 lg:pl-56">
+            <div className="flex w-full items-center justify-between gap-3 md:w-auto md:flex-nowrap md:justify-start md:gap-5">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5 md:flex-initial">
+                <MapPin className="h-5 w-5 shrink-0 text-[#E5B95C] md:h-4 md:w-4" />
+                <div className="min-w-0">
+                  <div className="font-semibold leading-snug text-white">
+                    {orgSettings.organization_name}
+                  </div>
+                  <div className="text-[11px] leading-snug text-amber-100/80">
+                    {footerAddress}
+                  </div>
                 </div>
               </div>
 
-              <div className="hidden h-6 w-px bg-[#E5B95C]/45 sm:block" aria-hidden="true" />
+              <div
+                className="h-9 w-px shrink-0 bg-gradient-to-b from-transparent via-[#E5B95C]/75 to-transparent md:h-6"
+                aria-hidden="true"
+              />
 
-              <a
-                href={`mailto:${footerEmail}`}
-                className="inline-flex items-center gap-2 text-amber-100/95 transition hover:text-[#F3D37A]"
-              >
-                <Mail className="h-4 w-4 shrink-0 text-[#F3D37A]" />
-                <span>{footerEmail}</span>
-              </a>
+              <div className="flex shrink-0 flex-col items-start gap-1 text-[11px] sm:text-xs md:flex-row md:items-center md:gap-5">
+                <a
+                  href={`mailto:${footerEmail}`}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap text-amber-100/95 transition hover:text-[#F3D37A] sm:gap-2"
+                >
+                  <Mail className="h-4 w-4 shrink-0 text-[#E5B95C]" />
+                  <span>{footerEmail}</span>
+                </a>
 
-              <div className="hidden h-6 w-px bg-[#E5B95C]/45 sm:block" aria-hidden="true" />
+                <div className="hidden h-6 w-px bg-[#E5B95C]/45 md:block" aria-hidden="true" />
 
-              <a
-                href={`tel:${footerPhone.replace(/[^+\d]/g, "")}`}
-                className="inline-flex items-center gap-2 text-amber-100/95 transition hover:text-[#F3D37A]"
-              >
-                <Phone className="h-4 w-4 shrink-0 fill-[#F3D37A] text-[#F3D37A]" />
-                <span>{footerPhone}</span>
-              </a>
+                <a
+                  href={`tel:${footerPhone.replace(/[^+\d]/g, "")}`}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap text-amber-100/95 transition hover:text-[#F3D37A] sm:gap-2"
+                >
+                  <Phone className="h-4 w-4 shrink-0 text-[#E5B95C]" />
+                  <span>{footerPhone}</span>
+                </a>
+              </div>
             </div>
 
-            <div className="flex items-center gap-3 text-[11px] text-amber-100/90">
+            <div className="flex w-full flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-amber-100/90 md:w-auto md:justify-end md:whitespace-nowrap">
               <button
                 type="button"
                 onClick={() => setActiveFooterDoc("privacy")}
@@ -377,10 +476,11 @@ export function AppShell({ children }: AppShellProps) {
             </div>
           </div>
 
-          {/* Bottom horizontal gold line with centered lotus ornament */}
-          <div className="mt-1 flex items-center justify-center gap-2.5 md:pl-32" aria-hidden="true">
-            <div className="h-px w-40 bg-gradient-to-r from-transparent to-[#E5B95C]/75 sm:w-56" />
-            <svg className="h-4 w-10 shrink-0 text-[#E5B95C]/90" viewBox="0 0 80 28" fill="none">
+          {/* Bottom horizontal gold line with diamond accents and centered lotus ornament */}
+          <div className="mx-auto mt-1.5 flex max-w-xl items-center justify-center gap-2.5 md:mt-0.5 md:pl-32" aria-hidden="true">
+            <div className="h-px flex-1 bg-gradient-to-r from-transparent to-[#E5B95C]/80" />
+            <span className="h-1.5 w-1.5 shrink-0 rotate-45 bg-[#E5B95C]" />
+            <svg className="h-3.5 w-8 shrink-0 text-[#E5B95C]" viewBox="0 0 80 28" fill="none">
               <path
                 d="M40 3 C45 11 45 19 40 25 C35 19 35 11 40 3 Z M40 25 C31 21 26 14 25 7 C33 10 38 17 40 25 Z M40 25 C49 21 54 14 55 7 C47 10 42 17 40 25 Z M40 25 C28 24 19 19 13 13 C22 13 31 17 40 25 Z M40 25 C52 24 61 19 67 13 C58 13 49 17 40 25 Z"
                 stroke="currentColor"
@@ -388,7 +488,8 @@ export function AppShell({ children }: AppShellProps) {
                 strokeLinejoin="round"
               />
             </svg>
-            <div className="h-px w-40 bg-gradient-to-l from-transparent to-[#E5B95C]/75 sm:w-56" />
+            <span className="h-1.5 w-1.5 shrink-0 rotate-45 bg-[#E5B95C]" />
+            <div className="h-px flex-1 bg-gradient-to-l from-transparent to-[#E5B95C]/80" />
           </div>
         </div>
       </footer>

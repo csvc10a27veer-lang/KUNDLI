@@ -129,31 +129,75 @@ async def require_admin(user: UserPublic = Depends(get_current_user)) -> UserPub
 async def load_org_settings_and_logo(
     db: AsyncDatabase,
     bucket: AsyncGridFSBucket | None = None,
+    *,
+    for_pdf: bool = False,
 ) -> tuple[OrganizationSettings, bytes | None]:
-    """Load organization settings and optional logo bytes from MongoDB."""
+    """Load organization settings and optional logo bytes from MongoDB.
+
+    When ``for_pdf`` is True and ``branding_scope == 'pdf_only'``, returns the
+    PDF-specific branding fields and PDF logo without changing site branding.
+    """
     doc = await db["organization_settings"].find_one({"_id": "default"})
     if not doc:
         return OrganizationSettings(), None
 
+    branding_scope = doc.get("branding_scope", "site_and_pdf")
+    if branding_scope not in ("site_and_pdf", "pdf_only"):
+        branding_scope = "site_and_pdf"
+
+    site_org_name = doc.get("organization_name", "Vedic Jyotish Sansthan Prayagraj")
+    site_tagline = doc.get("tagline", "")
+    site_address = doc.get("address", "")
+    site_phone = doc.get("phone", "")
+    site_email = doc.get("email", "")
+    site_logo_id = doc.get("logo_file_id")
+
+    pdf_org_name = doc.get("pdf_organization_name", "")
+    pdf_tagline = doc.get("pdf_tagline", "")
+    pdf_address = doc.get("pdf_address", "")
+    pdf_phone = doc.get("pdf_phone", "")
+    pdf_email = doc.get("pdf_email", "")
+    pdf_logo_id = doc.get("pdf_logo_file_id")
+    pdf_logo_cleared = bool(doc.get("pdf_logo_cleared", False))
+
+    use_pdf_override = for_pdf and branding_scope == "pdf_only"
+    eff_org_name = (pdf_org_name or site_org_name) if use_pdf_override else site_org_name
+    eff_tagline = pdf_tagline if use_pdf_override else site_tagline
+    eff_address = pdf_address if use_pdf_override else site_address
+    eff_phone = pdf_phone if use_pdf_override else site_phone
+    eff_email = pdf_email if use_pdf_override else site_email
+
+    if use_pdf_override:
+        target_logo_id = None if pdf_logo_cleared else (pdf_logo_id or site_logo_id)
+    else:
+        target_logo_id = site_logo_id
+
     logo_bytes: bytes | None = None
-    logo_id = doc.get("logo_file_id")
-    if bucket is not None and logo_id is not None:
+    if bucket is not None and target_logo_id is not None:
         try:
-            logo_bytes = await download_bytes(bucket, logo_id)
+            logo_bytes = await download_bytes(bucket, target_logo_id)
         except Exception:
             logo_bytes = None
 
     settings_obj = OrganizationSettings(
-        organization_name=doc.get("organization_name", "Vedic Jyotish Sansthan Prayagraj"),
-        tagline=doc.get("tagline", ""),
-        address=doc.get("address", ""),
-        phone=doc.get("phone", ""),
-        email=doc.get("email", ""),
+        organization_name=eff_org_name,
+        tagline=eff_tagline,
+        address=eff_address,
+        phone=eff_phone,
+        email=eff_email,
         website=doc.get("website", ""),
         primary_color=doc.get("primary_color", "#7C2D12"),
         secondary_color=doc.get("secondary_color", "#B45309"),
         accent_color=doc.get("accent_color", "#FFFBEB"),
-        has_logo=bool(logo_id),
+        has_logo=bool(target_logo_id) if use_pdf_override else bool(site_logo_id),
+        branding_scope=branding_scope,
+        pdf_organization_name=pdf_org_name,
+        pdf_tagline=pdf_tagline,
+        pdf_address=pdf_address,
+        pdf_phone=pdf_phone,
+        pdf_email=pdf_email,
+        pdf_has_logo=bool(pdf_logo_id),
+        pdf_logo_cleared=pdf_logo_cleared,
         ai_explanations_enabled=bool(doc.get("ai_explanations_enabled", False)),
         calculation_conventions=doc.get("calculation_conventions") or {},
         updated_at=doc.get("updated_at"),

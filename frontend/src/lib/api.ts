@@ -2,6 +2,7 @@ import type {
   AuthSessionResponse,
   BirthLocationInput,
   BirthTimeStatus,
+  BrandingScope,
   GenderOption,
   GenerateKundliResponse,
   LocationSearchResponse,
@@ -66,19 +67,39 @@ export const api = {
 
   getSettings: () => request<OrganizationSettings>("/api/settings", { cache: "no-store" }),
   getCapabilities: () => request<ServerCapabilities>("/api/settings/capabilities", { cache: "no-store" }),
-  updateSettings: (payload: Omit<OrganizationSettings, "has_logo" | "updated_at">) =>
+  updateSettings: (
+    payload: Pick<
+      OrganizationSettings,
+      | "organization_name"
+      | "tagline"
+      | "address"
+      | "phone"
+      | "email"
+      | "website"
+      | "primary_color"
+      | "secondary_color"
+      | "accent_color"
+      | "branding_scope"
+      | "ai_explanations_enabled"
+      | "calculation_conventions"
+    >
+  ) =>
     request<OrganizationSettings>("/api/settings", {
       method: "PUT",
       body: JSON.stringify(payload),
     }),
-  uploadLogo: (file: File) => {
+  uploadLogo: (file: File, scope: BrandingScope = "site_and_pdf") => {
     const fd = new FormData();
     fd.append("file", file);
-    return request<OrganizationSettings>("/api/settings/logo", {
+    return request<OrganizationSettings>(`/api/settings/logo?scope=${encodeURIComponent(scope)}`, {
       method: "POST",
       body: fd,
     });
   },
+  clearLogo: (scope: BrandingScope = "site_and_pdf") =>
+    request<OrganizationSettings>(`/api/settings/logo?scope=${encodeURIComponent(scope)}`, {
+      method: "DELETE",
+    }),
 
   searchLocations: (query: string, limit = 6) =>
     request<LocationSearchResponse>("/api/locations/search", {

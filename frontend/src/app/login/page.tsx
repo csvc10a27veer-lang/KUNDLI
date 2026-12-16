@@ -157,39 +157,39 @@ function LoginFormContent() {
           "radial-gradient(ellipse at center, #FFFCF5 0%, #FFF2DC 55%, #F5D7A5 100%)",
       }}
     >
-      {/* Transparent Vedic decorative background layer */}
+      {/* Vedic temple & zodiac decorative background layer */}
       <div
-        className="pointer-events-none absolute inset-0 -z-10 bg-cover bg-center bg-no-repeat 2xl:bg-[length:100%_100%]"
-        style={{ backgroundImage: 'url("/images/vedic-login-background.png")' }}
+        className="pointer-events-none absolute inset-0 -z-10 bg-cover bg-center bg-no-repeat"
+        style={{ backgroundImage: 'url("/images/vedic-login-background.jpg?v=2")' }}
         aria-hidden="true"
       />
 
-      {/* Centered Login Card: fits cleanly within a single viewport without scrolling */}
-      <main className="relative z-10 w-[92%] max-w-[600px]">
+      {/* Centered Login Card: matches Dashboard frosted glass card styling */}
+      <main className="relative z-10 w-full max-w-[600px]">
         <div
-          className="relative overflow-visible rounded-[32px] border border-[#E99A18]/45 bg-[#FFFCF7] px-5 pt-5 pb-6 sm:rounded-[38px] sm:px-10 sm:pt-6 sm:pb-7"
-          style={{
-            boxShadow:
-              "0 22px 54px rgba(112, 20, 20, 0.12), 0 6px 26px rgba(244, 197, 66, 0.16)",
-          }}
+          className="relative overflow-visible rounded-2xl border-[1.5px] border-amber-500/85 bg-white/65 px-4 pt-5 pb-6 shadow-[0_14px_38px_rgba(112,20,20,0.09)] ring-1 ring-inset ring-white/75 backdrop-blur-xl sm:rounded-3xl sm:px-10 sm:pt-6 sm:pb-7"
         >
           {/* Dual circular organization logos side by side */}
           <div className="flex items-center justify-center gap-4 sm:gap-7">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={branding.has_logo ? "/api/settings/logo" : "/images/vjsp-logo.png"}
+              src={
+                branding.has_logo
+                  ? `/api/settings/logo?t=${encodeURIComponent(branding.updated_at || "1")}`
+                  : "/images/vjsp-logo.png"
+              }
               alt={branding.organization_name}
-              className="h-20 w-20 shrink-0 rounded-full object-contain sm:h-24 sm:w-24 lg:h-[116px] lg:w-[116px]"
+              className="h-16 w-16 shrink-0 rounded-full object-contain sm:h-24 sm:w-24 lg:h-[116px] lg:w-[116px]"
             />
             <div
-              className="h-16 w-px shrink-0 bg-gradient-to-b from-transparent via-[#E99A18]/70 to-transparent sm:h-20 lg:h-24"
+              className="h-12 w-px shrink-0 bg-gradient-to-b from-transparent via-[#E99A18]/70 to-transparent sm:h-20 lg:h-24"
               aria-hidden="true"
             />
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/images/zodiac-logo.png"
               alt="Zodiac Chakra Emblem"
-              className="h-20 w-20 shrink-0 rounded-full object-contain sm:h-24 sm:w-24 lg:h-[116px] lg:w-[116px]"
+              className="h-16 w-16 shrink-0 rounded-full object-contain sm:h-24 sm:w-24 lg:h-[116px] lg:w-[116px]"
             />
           </div>
 
@@ -237,7 +237,7 @@ function LoginFormContent() {
           <div className="mx-auto mt-3.5 max-w-[440px] sm:mt-4">
             {/* Sign In / Register switcher */}
             <div
-              className="mb-3 grid grid-cols-2 rounded-xl border border-[#DFC7A7] bg-[#FFF4E4] p-1"
+              className="mb-3 grid grid-cols-2 rounded-xl border border-amber-500/45 bg-white/70 p-1 backdrop-blur-sm"
               role="tablist"
               aria-label="Account access mode"
             >
@@ -248,7 +248,7 @@ function LoginFormContent() {
                 onClick={() => switchMode("login")}
                 className={`rounded-lg py-2 text-xs font-semibold transition sm:text-sm ${
                   mode === "login"
-                    ? "bg-[#701414] text-white shadow-xs"
+                    ? "bg-[#701414] text-white shadow-sm"
                     : "text-[#701414]/80 hover:text-[#480D0D]"
                 }`}
               >
@@ -261,7 +261,7 @@ function LoginFormContent() {
                 onClick={() => switchMode("register")}
                 className={`rounded-lg py-2 text-xs font-semibold transition sm:text-sm ${
                   mode === "register"
-                    ? "bg-[#701414] text-white shadow-xs"
+                    ? "bg-[#701414] text-white shadow-sm"
                     : "text-[#701414]/80 hover:text-[#480D0D]"
                 }`}
               >
@@ -270,12 +270,12 @@ function LoginFormContent() {
             </div>
 
             {reason === "timeout" && (
-              <div className="mb-3 rounded-xl border border-[#F4C542] bg-[#FFF4E4] px-3.5 py-2 text-xs text-[#701414]">
+              <div className="mb-3 rounded-xl border border-[#F4C542] bg-[#FFF4E4]/80 px-3 py-2 text-xs leading-relaxed text-[#701414] backdrop-blur-sm sm:px-3.5">
                 Your session expired due to inactivity. Please sign in again to continue.
               </div>
             )}
             {reason === "session_expired" && (
-              <div className="mb-3 rounded-xl border border-[#DFC7A7] bg-[#FFF8EE] px-3.5 py-2 text-xs text-[#701414]">
+              <div className="mb-3 rounded-xl border border-amber-500/40 bg-white/70 px-3 py-2 text-xs leading-relaxed text-[#701414] backdrop-blur-sm sm:px-3.5">
                 Please sign in or register an account to access the Kundli portal.
               </div>
             )}
@@ -310,7 +310,7 @@ function LoginFormContent() {
                       value={identifier}
                       onChange={(e) => setIdentifier(e.target.value)}
                       placeholder="Username or Email"
-                      className="h-11 w-full rounded-xl border border-[#DFC7A7] bg-[#FFFDF8] pl-12 pr-4 text-sm text-[#480D0D] placeholder:text-[#96877E] transition focus:border-[#E99A18] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#F4C542]/60 sm:h-[46px]"
+                      className="h-11 w-full rounded-xl border border-stone-200 bg-white/90 pl-12 pr-4 text-sm text-[#480D0D] placeholder:text-[#96877E] transition focus:border-amber-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-200 sm:h-[46px]"
                     />
                   </div>
                 </div>
@@ -334,7 +334,7 @@ function LoginFormContent() {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Password"
-                      className="h-11 w-full rounded-xl border border-[#DFC7A7] bg-[#FFFDF8] pl-12 pr-11 text-sm text-[#480D0D] placeholder:text-[#96877E] transition focus:border-[#E99A18] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#F4C542]/60 sm:h-[46px]"
+                      className="h-11 w-full rounded-xl border border-stone-200 bg-white/90 pl-12 pr-11 text-sm text-[#480D0D] placeholder:text-[#96877E] transition focus:border-amber-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-200 sm:h-[46px]"
                     />
                     <button
                       type="button"
@@ -386,7 +386,7 @@ function LoginFormContent() {
                 </button>
               </form>
             ) : (
-              <form onSubmit={handleSubmit} className="space-y-2.5" noValidate>
+              <form onSubmit={handleSubmit} className="space-y-3" noValidate>
                 <div>
                   <label htmlFor="reg_name" className="sr-only">
                     Full Name
@@ -406,7 +406,7 @@ function LoginFormContent() {
                       value={regName}
                       onChange={(e) => setRegName(e.target.value)}
                       placeholder="Full Name"
-                      className="h-10.5 w-full rounded-xl border border-[#DFC7A7] bg-[#FFFDF8] pl-12 pr-4 text-sm text-[#480D0D] placeholder:text-[#96877E] transition focus:border-[#E99A18] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#F4C542]/60 sm:h-11"
+                      className="h-11 w-full rounded-xl border border-stone-200 bg-white/90 pl-12 pr-4 text-sm text-[#480D0D] placeholder:text-[#96877E] transition focus:border-amber-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-200 sm:h-[46px]"
                     />
                   </div>
                 </div>
@@ -430,12 +430,12 @@ function LoginFormContent() {
                       value={regEmail}
                       onChange={(e) => setRegEmail(e.target.value)}
                       placeholder="Email Address"
-                      className="h-10.5 w-full rounded-xl border border-[#DFC7A7] bg-[#FFFDF8] pl-12 pr-4 text-sm text-[#480D0D] placeholder:text-[#96877E] transition focus:border-[#E99A18] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#F4C542]/60 sm:h-11"
+                      className="h-11 w-full rounded-xl border border-stone-200 bg-white/90 pl-12 pr-4 text-sm text-[#480D0D] placeholder:text-[#96877E] transition focus:border-amber-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-200 sm:h-[46px]"
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="relative">
                     <label htmlFor="reg_password" className="sr-only">
                       Password
@@ -454,13 +454,13 @@ function LoginFormContent() {
                       value={regPassword}
                       onChange={(e) => setRegPassword(e.target.value)}
                       placeholder="Password (min 6)"
-                      className="h-10.5 w-full rounded-xl border border-[#DFC7A7] bg-[#FFFDF8] pl-12 pr-9 text-sm text-[#480D0D] placeholder:text-[#96877E] transition focus:border-[#E99A18] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#F4C542]/60 sm:h-11"
+                      className="h-11 w-full rounded-xl border border-stone-200 bg-white/90 pl-12 pr-10 text-sm text-[#480D0D] placeholder:text-[#96877E] transition focus:border-amber-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-200 sm:h-[46px]"
                     />
                     <button
                       type="button"
                       onClick={() => setShowRegPassword((prev) => !prev)}
                       aria-label={showRegPassword ? "Hide password" : "Show password"}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1 text-[#96877E] transition hover:bg-[#FFF0CF]/70 hover:text-[#701414]"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#96877E] transition hover:bg-[#FFF0CF]/70 hover:text-[#701414]"
                     >
                       {showRegPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
@@ -484,7 +484,7 @@ function LoginFormContent() {
                       value={regConfirmPassword}
                       onChange={(e) => setRegConfirmPassword(e.target.value)}
                       placeholder="Confirm Password"
-                      className="h-10.5 w-full rounded-xl border border-[#DFC7A7] bg-[#FFFDF8] pl-12 pr-3 text-sm text-[#480D0D] placeholder:text-[#96877E] transition focus:border-[#E99A18] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#F4C542]/60 sm:h-11"
+                      className="h-11 w-full rounded-xl border border-stone-200 bg-white/90 pl-12 pr-4 text-sm text-[#480D0D] placeholder:text-[#96877E] transition focus:border-amber-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-200 sm:h-[46px]"
                     />
                   </div>
                 </div>
@@ -492,12 +492,26 @@ function LoginFormContent() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="relative flex h-11.5 w-full items-center justify-center gap-2.5 overflow-hidden rounded-xl border border-[#F4C542]/45 text-sm font-bold text-white shadow-md transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-65 sm:h-12 sm:text-base"
+                  className="relative flex h-12 w-full items-center justify-center gap-2.5 overflow-hidden rounded-xl border border-[#F4C542]/45 text-sm font-bold text-white shadow-md transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-65 sm:h-[52px] sm:text-base"
                   style={{
                     background:
                       "linear-gradient(90deg, #480D0D 0%, #701414 50%, #480D0D 100%)",
                   }}
                 >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/images/corner-mandala.png"
+                    alt=""
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-0 top-0 h-full w-auto opacity-45"
+                  />
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/images/corner-mandala.png"
+                    alt=""
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-0 top-0 h-full w-auto -scale-x-100 opacity-45"
+                  />
                   <span className="relative z-10 inline-flex items-center gap-2">
                     {submitting ? (
                       <>

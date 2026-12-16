@@ -455,3 +455,162 @@ def test_user_registration_login_and_kundli_isolation():
     assert client.get("/api/kundlis").json()["total"] == 1
 
 
+def test_settings_branding_scope_and_logo_clear():
+    """Verify pdf_only vs site_and_pdf branding isolation and logo clear behavior."""
+    from io import BytesIO
+    from PIL import Image
+    from pypdf import PdfReader
+
+    client, _, _ = _build_test_client()
+    assert client.post("/api/auth/login", json={"identifier": "admin1", "password": "TestAdminPass123!"}).status_code == 200
+
+    # Create two small valid PNG logos
+    buf_site = BytesIO()
+    Image.new("RGBA", (32, 32), (120, 20, 20, 255)).save(buf_site, format="PNG")
+    site_png = buf_site.getvalue()
+
+    buf_pdf = BytesIO()
+    Image.new("RGBA", (32, 32), (20, 80, 140, 255)).save(buf_pdf, format="PNG")
+    pdf_png = buf_pdf.getvalue()
+
+    # 1. Save site_and_pdf logo & org details
+    up_site = client.post(
+        "/api/settings/logo?scope=site_and_pdf",
+        files={"file": ("site.png", site_png, "image/png")},
+    )
+    assert up_site.status_code == 200
+    assert up_site.json()["has_logo"] is True
+
+    put_site = client.put(
+        "/api/settings",
+        json={
+            "organization_name": "Main Site Sansthan",
+            "phone": "+91 11111 22222",
+            "email": "site@example.org",
+            "branding_scope": "site_and_pdf",
+            "calculation_conventions": {},
+        },
+    )
+    assert put_site.status_code == 200
+    assert client.get("/api/settings/public").json()["organization_name"] == "Main Site Sansthan"
+
+    # 2. Switch to pdf_only: upload PDF-only logo & change PDF org name/phone/email
+    up_pdf = client.post(
+        "/api/settings/logo?scope=pdf_only",
+        files={"file": ("pdf.png", pdf_png, "image/png")},
+    )
+    assert up_pdf.status_code == 200
+    assert up_pdf.json()["pdf_has_logo"] is True
+    assert up_pdf.json()["has_logo"] is True
+
+    put_pdf = client.put(
+        "/api/settings",
+        json={
+            "organization_name": "PDF Exclusive Kendra",
+            "phone": "+91 99999 88888",
+            "email": "pdfonly@example.org",
+            "branding_scope": "pdf_only",
+            "calculation_conventions": {},
+        },
+    )
+    assert put_pdf.status_code == 200
+    data_after_pdf = put_pdf.json()
+    # Site branding stays untouched
+    assert data_after_pdf["organization_name"] == "Main Site Sansthan"
+    assert data_after_pdf["phone"] == "+91 11111 22222"
+    assert data_after_pdf["email"] == "site@example.org"
+    assert client.get("/api/settings/public").json()["organization_name"] == "Main Site Sansthan"
+    # PDF fields saved separately
+    assert data_after_pdf["branding_scope"] == "pdf_only"
+    assert data_after_pdf["pdf_organization_name"] == "PDF Exclusive Kendra"
+    assert data_after_pdf["pdf_phone"] == "+91 99999 88888"
+    assert data_after_pdf["pdf_email"] == "pdfonly@example.org"
+
+    # Generate PDF and verify it uses PDF-only org details
+    prayagraj = client.post("/api/locations/search", json={"query": "Prayagraj", "limit": 1}).json()["results"][0]
+    gen = client.post(
+        "/api/kundlis/generate",
+        json={
+            "person_name": "Scoped Branding Native",
+            "birth_date": "1995-03-15",
+            "birth_time": "09:30",
+            "birth_time_status": "exact",
+            "language": "en",
+            "location": prayagraj,
+        },
+    )
+    assert gen.status_code == 200
+    temp_id = gen.json()["temp_id"]
+    pdf_bytes = client.get(f"/api/kundlis/temp/{temp_id}/pdf").content
+    text = "\n".join(page.extract_text() or "" for page in PdfReader(BytesIO(pdf_bytes)).pages)
+    assert "PDF Exclusive Kendra" in text
+    assert "+91 99999 88888" in text
+    assert "Main Site Sansthan" not in text
+
+    # 3. Clear PDF-only logo without clearing site logo
+    clr_pdf = client.delete("/api/settings/logo?scope=pdf_only")
+    assert clr_pdf.status_code == 200
+    assert clr_pdf.json()["pdf_logo_cleared"] is True
+    assert clr_pdf.json()["has_logo"] is True
+    assert client.get("/api/settings/logo?scope=site").status_code == 200
+    assert client.get("/api/settings/logo?scope=pdf").status_code == 404
+
+    # 4. Save whole site & PDF and clear site logo
+    clr_site = client.delete("/api/settings/logo?scope=site_and_pdf")
+    assert clr_site.status_code == 200
+    assert clr_site.json()["has_logo"] is False
+    put_both = client.put(
+        "/api/settings",
+        json={
+            "organization_name": "Unified Org Name",
+            "phone": "+91 77777 66666",
+            "email": "both@example.org",
+            "branding_scope": "site_and_pdf",
+            "calculation_conventions": {},
+        },
+    )
+    assert put_both.status_code == 200
+    assert put_both.json()["organization_name"] == "Unified Org Name"
+    pub = client.get("/api/settings/public").json()
+    assert pub["organization_name"] == "Unified Org Name"
+    assert pub["updated_at"] is not None
+
+    # Upload a fresh logo and verify no-store cache header + persistence across logout/register/re-login
+    assert (
+        client.post(
+            "/api/settings/logo?scope=site_and_pdf",
+            files={"file": ("site2.png", site_png, "image/png")},
+        ).status_code
+        == 200
+    )
+    logo_resp = client.get("/api/settings/logo?scope=site")
+    assert logo_resp.status_code == 200
+    assert logo_resp.headers.get("cache-control") == "no-store"
+
+    assert client.post("/api/auth/logout").status_code == 200
+    assert (
+        client.post(
+            "/api/auth/register",
+            json={
+                "full_name": "Returning Member",
+                "email": "member@example.org",
+                "password": "MemberPass123",
+            },
+        ).status_code
+        == 201
+    )
+    assert client.post("/api/auth/logout").status_code == 200
+    assert (
+        client.post(
+            "/api/auth/login",
+            json={"identifier": "member@example.org", "password": "MemberPass123"},
+        ).status_code
+        == 200
+    )
+    after_relogin = client.get("/api/settings").json()
+    assert after_relogin["organization_name"] == "Unified Org Name"
+    assert after_relogin["has_logo"] is True
+
+
+
+
