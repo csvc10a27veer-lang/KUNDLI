@@ -90,15 +90,34 @@ async def search_places(query: str, limit: int, settings: Settings) -> LocationS
     cleaned = query.strip()
     warnings: list[str] = []
 
+    if settings.geocoding_provider == "google":
+        if settings.google_maps_api_key.strip():
+            try:
+                return await _search_google(cleaned, limit, settings.google_maps_api_key.strip())
+            except Exception:
+                warnings.append("Google Maps search was unavailable; showing fallback results. Please verify coordinates.")
+        else:
+            warnings.append("Google Maps API key is not configured yet; using OpenStreetMap / offline fallback until GOOGLE_MAPS_API_KEY is set.")
+
+    if settings.geocoding_provider == "locationiq":
+        if settings.locationiq_api_key.strip():
+            try:
+                return await _search_locationiq(cleaned, limit, settings.locationiq_api_key.strip())
+            except Exception:
+                warnings.append("LocationIQ search was unavailable; showing fallback results. Please verify coordinates.")
+        else:
+            warnings.append("LocationIQ API key is not configured yet; using OpenStreetMap / offline fallback until LOCATIONIQ_API_KEY is set.")
+
     if settings.geocoding_provider == "opencage" and settings.opencage_api_key:
         try:
             return await _search_opencage(cleaned, limit, settings.opencage_api_key)
         except Exception:
             warnings.append("Primary geocoding service was unreachable; showing fallback results. Please verify coordinates.")
 
-    if settings.geocoding_provider == "nominatim":
+    if settings.geocoding_provider in ("nominatim", "google", "locationiq"):
         try:
-            return await _search_nominatim(cleaned, limit, settings.geocoding_user_agent)
+            res = await _search_nominatim(cleaned, limit, settings.geocoding_user_agent)
+            return LocationSearchResponse(query=res.query, results=res.results, warnings=warnings + res.warnings)
         except Exception:
             warnings.append("Online place search is temporarily unavailable; showing built-in major cities. Please verify coordinates.")
 
@@ -124,6 +143,193 @@ async def search_places(query: str, limit: int, settings: Settings) -> LocationS
     return LocationSearchResponse(query=cleaned, results=matches[:limit], warnings=warnings)
 
 
+def _extract_google_place_parts(
+    components: list[dict],
+    name_key: str,
+    fallback_city: str,
+) -> tuple[str, str, str]:
+    """Extract (city, state, country) from Google Places/Geocoding address components."""
+    by_type: dict[str, str] = {}
+    for comp in components:
+        val = str(comp.get(name_key) or "").strip()
+        if not val:
+            continue
+        for t in comp.get("types", []):
+            by_type.setdefault(t, val)
+
+    city = (
+        by_type.get("locality")
+        or by_type.get("postal_town")
+        or by_type.get("sublocality_level_1")
+        or by_type.get("administrative_area_level_3")
+        or by_type.get("administrative_area_level_2")
+        or fallback_city
+    )
+    state = by_type.get("administrative_area_level_1") or ""
+    country = by_type.get("country") or ""
+    return city, state, country
+
+
+async def _search_google(query: str, limit: int, api_key: str) -> LocationSearchResponse:
+    """Search via Google Places API (New), falling back to Google Maps Geocoding API."""
+    try:
+        return await _search_google_places_new(query, limit, api_key)
+    except Exception:
+        return await _search_google_geocoding(query, limit, api_key)
+
+
+async def _search_google_places_new(query: str, limit: int, api_key: str) -> LocationSearchResponse:
+    url = "https://places.googleapis.com/v1/places:searchText"
+    headers = {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": api_key,
+        "X-Goog-FieldMask": "places.displayName,places.formattedAddress,places.addressComponents,places.location",
+    }
+    body = {"textQuery": query, "maxResultCount": max(1, min(limit, 15))}
+    async with httpx.AsyncClient(timeout=8.0) as client:
+        resp = await client.post(url, json=body, headers=headers)
+        resp.raise_for_status()
+        payload = resp.json()
+
+    results: list[LocationCandidate] = []
+    for item in payload.get("places", [])[:limit]:
+        loc = item.get("location") or {}
+        if "latitude" not in loc or "longitude" not in loc:
+            continue
+        lat = float(loc["latitude"])
+        lon = float(loc["longitude"])
+        disp_title = str((item.get("displayName") or {}).get("text") or "").strip()
+        city, state, country = _extract_google_place_parts(
+            item.get("addressComponents") or [],
+            name_key="longText",
+            fallback_city=disp_title or query,
+        )
+        formatted = str(item.get("formattedAddress") or "").strip()
+        display_name = formatted or ", ".join(p for p in [city, state, country] if p)
+        tz = resolve_timezone(lat, lon)
+        results.append(
+            LocationCandidate(
+                display_name=display_name,
+                city=city,
+                state=state,
+                country=country,
+                latitude=round(lat, 6),
+                longitude=round(lon, 6),
+                timezone=tz,
+                source="google_places",
+            )
+        )
+    return LocationSearchResponse(query=query, results=results, warnings=[])
+
+
+async def _search_google_geocoding(query: str, limit: int, api_key: str) -> LocationSearchResponse:
+    url = "https://maps.googleapis.com/maps/api/geocode/json"
+    params = {"address": query, "key": api_key}
+    async with httpx.AsyncClient(timeout=8.0) as client:
+        resp = await client.get(url, params=params)
+        resp.raise_for_status()
+        payload = resp.json()
+
+    status_val = payload.get("status")
+    if status_val not in ("OK", "ZERO_RESULTS"):
+        raise RuntimeError(f"Google Geocoding API returned status: {status_val}")
+
+    results: list[LocationCandidate] = []
+    for item in payload.get("results", [])[:limit]:
+        loc = (item.get("geometry") or {}).get("location") or {}
+        if "lat" not in loc or "lng" not in loc:
+            continue
+        lat = float(loc["lat"])
+        lon = float(loc["lng"])
+        city, state, country = _extract_google_place_parts(
+            item.get("address_components") or [],
+            name_key="long_name",
+            fallback_city=query,
+        )
+        display_name = str(item.get("formatted_address") or ", ".join(p for p in [city, state, country] if p))
+        tz = resolve_timezone(lat, lon)
+        results.append(
+            LocationCandidate(
+                display_name=display_name,
+                city=city,
+                state=state,
+                country=country,
+                latitude=round(lat, 6),
+                longitude=round(lon, 6),
+                timezone=tz,
+                source="google_geocoding",
+            )
+        )
+    return LocationSearchResponse(query=query, results=results, warnings=[])
+
+
+def _parse_osm_candidates(data: list[dict], query: str, source: str) -> list[LocationCandidate]:
+    """Parse Nominatim / LocationIQ addressdetails payloads into LocationCandidate objects."""
+    results: list[LocationCandidate] = []
+    for item in data:
+        lat = float(item["lat"])
+        lon = float(item["lon"])
+        addr = item.get("address", {})
+        city = (
+            addr.get("city")
+            or addr.get("town")
+            or addr.get("village")
+            or addr.get("municipality")
+            or addr.get("county")
+            or addr.get("name")
+            or item.get("name")
+            or item.get("display_place")
+            or query
+        )
+        state = addr.get("state") or addr.get("region") or ""
+        country = addr.get("country") or ""
+        tz = resolve_timezone(lat, lon)
+        fallback_disp = ", ".join(p for p in [city, state, country] if p)
+        results.append(
+            LocationCandidate(
+                display_name=item.get("display_name") or fallback_disp,
+                city=city,
+                state=state,
+                country=country,
+                latitude=round(lat, 6),
+                longitude=round(lon, 6),
+                timezone=tz,
+                source=source,
+            )
+        )
+    return results
+
+
+async def _search_locationiq(query: str, limit: int, api_key: str) -> LocationSearchResponse:
+    """Search via LocationIQ Autocomplete (with /v1/search fallback for full addresses)."""
+    base_params = {
+        "key": api_key,
+        "q": query,
+        "addressdetails": 1,
+        "limit": max(1, min(limit, 15)),
+    }
+    async with httpx.AsyncClient(timeout=8.0) as client:
+        resp = await client.get(
+            "https://api.locationiq.com/v1/autocomplete",
+            params={**base_params, "dedupe": 1},
+        )
+        if resp.status_code == 404:
+            resp = await client.get(
+                "https://us1.locationiq.com/v1/search",
+                params={**base_params, "format": "json"},
+            )
+        if resp.status_code == 404:
+            return LocationSearchResponse(query=query, results=[], warnings=[])
+        resp.raise_for_status()
+        data = resp.json()
+
+    return LocationSearchResponse(
+        query=query,
+        results=_parse_osm_candidates(data if isinstance(data, list) else [], query, "locationiq"),
+        warnings=[],
+    )
+
+
 async def _search_nominatim(query: str, limit: int, user_agent: str) -> LocationSearchResponse:
     url = "https://nominatim.openstreetmap.org/search"
     params = {
@@ -138,36 +344,11 @@ async def _search_nominatim(query: str, limit: int, user_agent: str) -> Location
         resp.raise_for_status()
         data = resp.json()
 
-    results: list[LocationCandidate] = []
-    for item in data:
-        lat = float(item["lat"])
-        lon = float(item["lon"])
-        addr = item.get("address", {})
-        city = (
-            addr.get("city")
-            or addr.get("town")
-            or addr.get("village")
-            or addr.get("municipality")
-            or addr.get("county")
-            or item.get("name")
-            or query
-        )
-        state = addr.get("state") or addr.get("region") or ""
-        country = addr.get("country") or ""
-        tz = resolve_timezone(lat, lon)
-        results.append(
-            LocationCandidate(
-                display_name=item.get("display_name", f"{city}, {state}, {country}".strip(", ")),
-                city=city,
-                state=state,
-                country=country,
-                latitude=round(lat, 6),
-                longitude=round(lon, 6),
-                timezone=tz,
-                source="nominatim",
-            )
-        )
-    return LocationSearchResponse(query=query, results=results, warnings=[])
+    return LocationSearchResponse(
+        query=query,
+        results=_parse_osm_candidates(data, query, "nominatim"),
+        warnings=[],
+    )
 
 
 async def _search_opencage(query: str, limit: int, api_key: str) -> LocationSearchResponse:

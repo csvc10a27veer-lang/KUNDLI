@@ -9,19 +9,22 @@ import {
   BookmarkPlus,
   Calendar,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Download,
   ExternalLink,
+  Languages,
   MapPin,
   RefreshCw,
   RotateCcw,
   Search,
   Send,
-  Sparkles,
   User,
+  X,
 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { api, ApiError } from "@/lib/api";
+import { filterReportLanguages, getLanguageDisplay, LANGUAGE_BY_CODE } from "@/lib/languages";
 import { sharePdfToWhatsApp } from "@/lib/whatsapp";
 import type {
   BirthLocationInput,
@@ -30,6 +33,7 @@ import type {
   GenerateKundliResponse,
   LocationCandidate,
   OrganizationSettings,
+  ReportLanguage,
   SavedKundliSummary,
   ServerCapabilities,
   UserPublic,
@@ -89,10 +93,14 @@ function formatIsoToDisplayDate(iso: string): string {
   return `${m[3]}/${m[2]}/${m[1]}`;
 }
 
-export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
+export function KundliWorkspace({ user, orgSettings }: KundliWorkspaceProps) {
   // Birth form inputs (never cached in browser storage)
   const [personName, setPersonName] = useState("");
   const [gender, setGender] = useState<GenderOption>("male");
+  const [reportLanguage, setReportLanguage] = useState<ReportLanguage | null>(null);
+  const [languageQuery, setLanguageQuery] = useState("");
+  const [languageDropdownOpen, setLanguageDropdownOpen] = useState(false);
+  const languageBoxRef = useRef<HTMLDivElement | null>(null);
   const [birthDate, setBirthDate] = useState("");
   const [birthDateText, setBirthDateText] = useState("");
   const datePickerRef = useRef<HTMLInputElement | null>(null);
@@ -143,12 +151,23 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
         setRecent(res.items);
         setTotalSaved(res.total);
       })
-      .catch(() => {});
+      .catch(() => { });
   };
 
   useEffect(() => {
-    api.getCapabilities().then(setCapabilities).catch(() => {});
+    api.getCapabilities().then(setCapabilities).catch(() => { });
     loadRecent();
+  }, []);
+
+  useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (languageBoxRef.current && !languageBoxRef.current.contains(e.target as Node)) {
+        setLanguageDropdownOpen(false);
+        setLanguageQuery("");
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
   }, []);
 
   // Debounced typeahead search when typing in "Start typing a city"
@@ -245,8 +264,13 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
       return;
     }
 
+    if (!reportLanguage) {
+      setFormError("Please select a report language (Hindi or English).");
+      return;
+    }
+
     if (generated?.temp_id && !savedRecord) {
-      api.discardTempKundli(generated.temp_id).catch(() => {});
+      api.discardTempKundli(generated.temp_id).catch(() => { });
     }
 
     setGenerating(true);
@@ -255,6 +279,7 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
       const res = await api.generateKundli({
         person_name: personName.trim(),
         gender,
+        language: reportLanguage,
         birth_date: resolvedBirthDate,
         birth_time: effectiveStatus === "unknown" ? null : formatted24Time,
         birth_time_status: effectiveStatus,
@@ -289,6 +314,9 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
     }
     setPersonName("");
     setGender("male");
+    setReportLanguage(null);
+    setLanguageQuery("");
+    setLanguageDropdownOpen(false);
     setBirthDate("");
     setBirthDateText("");
     setBirthTimeStatus("exact");
@@ -343,8 +371,8 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
   const activePdfUrl = savedRecord
     ? `/api/kundlis/${savedRecord.id}/pdf`
     : generated
-    ? `/api/kundlis/temp/${generated.temp_id}/pdf`
-    : "";
+      ? `/api/kundlis/temp/${generated.temp_id}/pdf`
+      : "";
   const activeFilename = savedRecord ? savedRecord.filename : generated?.suggested_filename || "Kundli.pdf";
 
   const handleWhatsAppShare = async () => {
@@ -384,14 +412,17 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Main New Kundli Horizontal Card (matches reference design) */}
-      <section className="rounded-2xl border border-amber-200/80 bg-white p-6 shadow-sm sm:p-8">
+    <div className="space-y-2">
+      {/* Main New Kundli Horizontal Glass Card */}
+      <section className="rounded-2xl border-[1.5px] border-amber-500/85 bg-white/65 p-4 shadow-[0_14px_38px_rgba(112,20,20,0.09)] ring-1 ring-inset ring-white/75 backdrop-blur-xl sm:px-6 sm:py-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-amber-300/80 text-stone-900">
-              <Sparkles className="h-4 w-4" />
-            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={orgSettings.has_logo ? "/api/settings/logo" : "/images/vjsp-logo.png"}
+              alt={orgSettings.organization_name}
+              className="h-10 w-10 shrink-0 rounded-full object-contain drop-shadow-xs"
+            />
             <div>
               <h1 className="text-lg font-bold tracking-tight text-stone-900 sm:text-xl">New Kundli</h1>
               <p className="text-xs text-stone-500">
@@ -411,7 +442,7 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
             </button>
             <Link
               href="/saved"
-              className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-white px-4 py-1.5 text-sm font-medium text-stone-800 hover:bg-amber-50"
+              className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/80 bg-white/75 px-4 py-1.5 text-sm font-medium text-stone-800 backdrop-blur-sm hover:bg-amber-50/90"
             >
               Saved Kundli ({totalSaved}) <ArrowRight className="h-3.5 w-3.5" />
             </Link>
@@ -424,7 +455,7 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
           </div>
         )}
 
-        <form onSubmit={validateAndGenerate} className="mt-6 space-y-5" noValidate>
+        <form onSubmit={validateAndGenerate} className="mt-3 space-y-3" noValidate>
           {/* Row 1: Full Name (full width) */}
           <div>
             <label htmlFor="person_name" className="block text-sm font-medium text-stone-700">
@@ -451,22 +482,20 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
                 <button
                   type="button"
                   onClick={() => setGender("male")}
-                  className={`flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-medium transition ${
-                    gender === "male"
-                      ? "border-amber-400 bg-amber-100/80 text-stone-900 font-semibold shadow-2xs"
-                      : "border-stone-200 bg-white text-stone-700 hover:bg-stone-50"
-                  }`}
+                  className={`flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-medium transition ${gender === "male"
+                    ? "border-amber-400 bg-amber-100/80 text-stone-900 font-semibold shadow-2xs"
+                    : "border-stone-200 bg-white text-stone-700 hover:bg-stone-50"
+                    }`}
                 >
                   <span aria-hidden="true">♂</span> Male
                 </button>
                 <button
                   type="button"
                   onClick={() => setGender("female")}
-                  className={`flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-medium transition ${
-                    gender === "female"
-                      ? "border-amber-400 bg-amber-100/80 text-stone-900 font-semibold shadow-2xs"
-                      : "border-stone-200 bg-white text-stone-700 hover:bg-stone-50"
-                  }`}
+                  className={`flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-medium transition ${gender === "female"
+                    ? "border-amber-400 bg-amber-100/80 text-stone-900 font-semibold shadow-2xs"
+                    : "border-stone-200 bg-white text-stone-700 hover:bg-stone-50"
+                    }`}
                 >
                   <span aria-hidden="true">♀</span> Female
                 </button>
@@ -651,9 +680,6 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
                   </button>
                 </div>
               </div>
-              <p className="mt-1.5 text-xs text-stone-500">
-                Exact birth time fixes the Lagna - it sharpens every placement in your chart.
-              </p>
               {(birthTimeStatus === "unknown" || birthTimeStatus === "approximate" || (!(birthHour12 && birthMinute) && birthDate)) && (
                 <p className="mt-1 flex items-center gap-1 text-xs text-amber-800">
                   <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
@@ -811,70 +837,205 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
             </div>
           </div>
 
-          {/* Full-width Gold Primary CTA */}
-          <button
-            type="submit"
-            disabled={generating}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#E7C648] px-6 py-3.5 text-sm font-semibold text-stone-950 shadow-xs transition hover:bg-[#DBB62C] disabled:opacity-60"
-          >
-            {generating ? "Calculating & Rendering PDF..." : "Generate Kundli"}
-            <ArrowRight className="h-4 w-4" />
-          </button>
+          {/* Row 4: Searchable Report Language dropdown — selecting one reveals Generate CTA */}
+          <div ref={languageBoxRef} className="relative">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="language_search" className="text-sm font-medium text-stone-700">
+                Report Language
+              </label>
+              <span className="text-xs text-stone-500">
+                {reportLanguage
+                  ? `Selected: ${getLanguageDisplay(reportLanguage)}`
+                  : "Type or pick a language to generate Kundli"}
+              </span>
+            </div>
+            <div className="relative mt-1.5">
+              <Languages className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-amber-700/70" />
+              <input
+                id="language_search"
+                type="text"
+                role="combobox"
+                aria-expanded={languageDropdownOpen}
+                aria-controls="language_listbox"
+                autoComplete="off"
+                value={
+                  languageDropdownOpen
+                    ? languageQuery
+                    : reportLanguage
+                      ? getLanguageDisplay(reportLanguage)
+                      : languageQuery
+                }
+                onFocus={() => {
+                  setLanguageQuery("");
+                  setLanguageDropdownOpen(true);
+                }}
+                onChange={(e) => {
+                  setLanguageQuery(e.target.value);
+                  setLanguageDropdownOpen(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    setLanguageDropdownOpen(false);
+                    setLanguageQuery("");
+                  } else if (e.key === "Enter") {
+                    e.preventDefault();
+                    const matches = filterReportLanguages(languageQuery);
+                    if (matches.length >= 1) {
+                      setReportLanguage(matches[0].code);
+                      setLanguageQuery("");
+                      setLanguageDropdownOpen(false);
+                      setFormError(null);
+                    }
+                  }
+                }}
+                placeholder="Type or select language (e.g. Hindi, Marathi, Gujarati, Tamil, English)..."
+                className="w-full rounded-xl border border-stone-200 bg-white/85 py-2.5 pl-10 pr-16 text-sm text-stone-900 placeholder:text-stone-400 focus:border-amber-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-200"
+              />
+              <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
+                {(languageQuery || reportLanguage) && (
+                  <button
+                    type="button"
+                    aria-label="Clear selected language"
+                    onClick={() => {
+                      setLanguageQuery("");
+                      setReportLanguage(null);
+                      setLanguageDropdownOpen(false);
+                    }}
+                    className="rounded-md p-1 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="Toggle language dropdown"
+                  onClick={() => {
+                    setLanguageQuery("");
+                    setLanguageDropdownOpen((prev) => !prev);
+                  }}
+                  className="rounded-md p-1 text-stone-500 hover:bg-amber-50 hover:text-stone-800"
+                >
+                  <ChevronDown className={`h-4 w-4 transition-transform ${languageDropdownOpen ? "rotate-180" : ""}`} />
+                </button>
+              </div>
+            </div>
+
+            {languageDropdownOpen && (
+              <ul
+                id="language_listbox"
+                role="listbox"
+                className="absolute z-20 mt-1.5 max-h-56 w-full divide-y divide-stone-100 overflow-y-auto rounded-xl border border-amber-500/50 bg-white/95 shadow-lg backdrop-blur-md"
+              >
+                {filterReportLanguages(languageQuery).map((lang) => {
+                  const active = reportLanguage === lang.code;
+                  return (
+                    <li key={lang.code} role="option" aria-selected={active}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReportLanguage(lang.code);
+                          setLanguageQuery("");
+                          setLanguageDropdownOpen(false);
+                          setFormError(null);
+                        }}
+                        className={`flex w-full items-center justify-between px-3.5 py-2 text-left text-xs transition ${
+                          active
+                            ? "bg-amber-100/90 font-semibold text-stone-950"
+                            : "text-stone-700 hover:bg-amber-50/80"
+                        }`}
+                      >
+                        <span className="font-medium text-stone-900">
+                          {lang.nativeName}
+                          {lang.code !== "en" && <span className="ml-1.5 text-stone-500">({lang.name})</span>}
+                        </span>
+                        {active && <span className="text-[11px] font-semibold text-amber-800">Selected</span>}
+                      </button>
+                    </li>
+                  );
+                })}
+                {filterReportLanguages(languageQuery).length === 0 && (
+                  <li className="px-3.5 py-2.5 text-xs text-stone-500">
+                    No matching language found for &ldquo;{languageQuery}&rdquo;. Try Hindi, English, Marathi, Gujarati, Bengali, Tamil, Telugu, Kannada, Malayalam, Punjabi, Odia, or Sanskrit.
+                  </li>
+                )}
+              </ul>
+            )}
+          </div>
+
+          {/* Full-width Gold Primary CTA — visible only after choosing a language */}
+          {reportLanguage ? (
+            <button
+              type="submit"
+              disabled={generating}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#E7C648] px-6 py-3 text-sm font-semibold text-stone-950 shadow-xs transition hover:bg-[#DBB62C] disabled:opacity-60"
+            >
+              {generating
+                ? "Calculating & Rendering PDF..."
+                : `Generate Kundli (${getLanguageDisplay(reportLanguage)})`}
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          ) : (
+            <p className="rounded-xl border border-dashed border-amber-500/75 bg-amber-50/55 px-4 py-2.5 text-center text-xs font-medium text-amber-950 backdrop-blur-xs">
+              Please type or select a report language above to view the Generate Kundli option.
+            </p>
+          )}
         </form>
       </section>
 
       {/* Horizontal Active Calculation Profile Strip */}
-      <section className="rounded-2xl border border-stone-200 bg-white px-5 py-4 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-100">
+      <section className="rounded-xl border border-stone-200 bg-white px-4 py-2 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-1.5">
           <div className="flex items-center gap-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-500">
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
               Active Calculation Profile
             </h2>
             {orgSettings.calculation_conventions.reviewer_confirmed ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
                 <CheckCircle2 className="h-3 w-3" /> Confirmed
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-900">
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-900">
                 Provisional
               </span>
             )}
           </div>
-          <Link href="/settings" className="inline-flex items-center gap-1 text-xs font-semibold text-terracotta hover:underline">
-            Configure Settings <ArrowRight className="h-3 w-3" />
-          </Link>
+          {user.role !== "user" && (
+            <Link href="/settings" className="inline-flex items-center gap-1 text-[11px] font-semibold text-terracotta hover:underline">
+              Configure Settings <ArrowRight className="h-3 w-3" />
+            </Link>
+          )}
         </div>
 
-        <dl className="mt-3 grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
+        <dl className="mt-1.5 grid grid-cols-2 gap-2.5 text-xs md:grid-cols-4">
           <div>
-            <dt className="text-xs text-stone-500">Zodiac / Ayanamsha</dt>
-            <dd className="mt-0.5 font-semibold capitalize text-stone-900">
+            <dt className="text-[11px] text-stone-500">Zodiac / Ayanamsha</dt>
+            <dd className="font-semibold capitalize text-stone-900">
               Sidereal ({orgSettings.calculation_conventions.ayanamsha.replace("_", " ")})
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-stone-500">House System</dt>
-            <dd className="mt-0.5 font-semibold capitalize text-stone-900">
+            <dt className="text-[11px] text-stone-500">House System</dt>
+            <dd className="font-semibold capitalize text-stone-900">
               {orgSettings.calculation_conventions.house_system.replace(/_/g, " ")}
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-stone-500">Lunar Node</dt>
-            <dd className="mt-0.5 font-semibold capitalize text-stone-900">
+            <dt className="text-[11px] text-stone-500">Lunar Node</dt>
+            <dd className="font-semibold capitalize text-stone-900">
               {orgSettings.calculation_conventions.lunar_node}
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-stone-500">Chart Style &amp; Dasha</dt>
-            <dd className="mt-0.5 font-semibold capitalize text-stone-900">
+            <dt className="text-[11px] text-stone-500">Chart Style &amp; Dasha</dt>
+            <dd className="font-semibold capitalize text-stone-900">
               {orgSettings.calculation_conventions.chart_style.replace("_", " ")} • Vimshottari
             </dd>
           </div>
         </dl>
 
-        {(!orgSettings.calculation_conventions.reviewer_confirmed || !orgSettings.has_logo) && (
-          <div className="mt-3 flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
-            <AlertCircle className="h-4 w-4 shrink-0 text-amber-700" />
+        {user.role !== "user" && (!orgSettings.calculation_conventions.reviewer_confirmed || !orgSettings.has_logo) && (
+          <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+            <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-700" />
             <span>
               {!orgSettings.calculation_conventions.reviewer_confirmed &&
                 "Vedic calculation conventions await astrologer reviewer sign-off. "}
@@ -892,9 +1053,14 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-bold text-stone-900">
-                Kundli Preview — {generated.person_name}
-              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg font-bold text-stone-900">
+                  Kundli Preview — {generated.person_name}
+                </h2>
+                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
+                  {getLanguageDisplay(generated.language)}
+                </span>
+              </div>
               <p className="text-xs text-stone-500">
                 Review the PDF before saving or sharing.
               </p>
@@ -952,7 +1118,7 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
                 type="button"
                 onClick={() => {
                   if (generated?.temp_id && !savedRecord) {
-                    api.discardTempKundli(generated.temp_id).catch(() => {});
+                    api.discardTempKundli(generated.temp_id).catch(() => { });
                   }
                   setGenerated(null);
                   setSavedRecord(null);
@@ -1047,7 +1213,12 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
             {recent.map((item) => (
               <div key={item.id} className="flex flex-col justify-between rounded-xl border border-stone-100 bg-parchment p-3.5">
                 <div>
-                  <p className="truncate text-sm font-semibold text-stone-900">{item.saved_name}</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="truncate text-sm font-semibold text-stone-900">{item.saved_name}</p>
+                    <span className="shrink-0 rounded-full bg-stone-200/80 px-2 py-0.5 text-[10px] font-semibold text-stone-700">
+                      {(item.language && LANGUAGE_BY_CODE[item.language]?.shortLabel) || "EN"}
+                    </span>
+                  </div>
                   <p className="truncate text-xs text-stone-500">
                     {item.person_name} • {item.birth_date}
                   </p>

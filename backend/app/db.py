@@ -2,6 +2,7 @@
 
 from gridfs import AsyncGridFSBucket
 from pymongo import ASCENDING, DESCENDING, AsyncMongoClient
+# pyrefly: ignore[missing-import]
 from pymongo.asynchronous.database import AsyncDatabase
 
 from app.config import Settings

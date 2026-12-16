@@ -182,48 +182,6 @@ function SettingsForm({
                 className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm disabled:bg-stone-50"
               />
             </div>
-            <div>
-              <label className="block text-sm font-medium text-stone-800">Website</label>
-              <input
-                type="text"
-                disabled={!isAdmin}
-                value={form.website}
-                onChange={(e) => setForm({ ...form, website: e.target.value })}
-                className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm disabled:bg-stone-50"
-              />
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <label className="block text-xs font-medium text-stone-700">Primary</label>
-                <input
-                  type="color"
-                  disabled={!isAdmin}
-                  value={form.primary_color}
-                  onChange={(e) => setForm({ ...form, primary_color: e.target.value })}
-                  className="mt-1 h-9 w-full rounded border border-stone-300"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-stone-700">Secondary</label>
-                <input
-                  type="color"
-                  disabled={!isAdmin}
-                  value={form.secondary_color}
-                  onChange={(e) => setForm({ ...form, secondary_color: e.target.value })}
-                  className="mt-1 h-9 w-full rounded border border-stone-300"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-stone-700">Accent Fill</label>
-                <input
-                  type="color"
-                  disabled={!isAdmin}
-                  value={form.accent_color}
-                  onChange={(e) => setForm({ ...form, accent_color: e.target.value })}
-                  className="mt-1 h-9 w-full rounded border border-stone-300"
-                />
-              </div>
-            </div>
           </div>
         </section>
 

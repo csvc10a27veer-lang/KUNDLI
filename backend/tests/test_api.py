@@ -61,6 +61,10 @@ def _match_filter(doc: dict, filt: dict) -> bool:
             if not any(_match_filter(doc, sub) for sub in v):
                 return False
             continue
+        if k == "$and":
+            if not all(_match_filter(doc, sub) for sub in v):
+                return False
+            continue
         val = doc
         for part in k.split("."):
             val = val.get(part) if isinstance(val, dict) else None
@@ -311,3 +315,143 @@ def test_full_staff_kundli_workflow():
     # Logout revokes session
     assert client.post("/api/auth/logout").status_code == 200
     assert client.get("/api/auth/me").status_code == 401
+
+
+def test_generate_and_save_hindi_kundli_via_api():
+    """Verify POST /api/kundlis/generate with language='hi' renders and persists a Hindi PDF."""
+    from io import BytesIO
+    from pypdf import PdfReader
+
+    client, _, _ = _build_test_client()
+    login = client.post("/api/auth/login", json={"identifier": "staff1", "password": "TestStaffPass123!"})
+    assert login.status_code == 200
+
+    prayagraj = client.post("/api/locations/search", json={"query": "Prayagraj", "limit": 1}).json()["results"][0]
+    gen_resp = client.post(
+        "/api/kundlis/generate",
+        json={
+            "person_name": "लाखन सिंह चौहान",
+            "gender": "male",
+            "language": "hi",
+            "birth_date": "1998-05-17",
+            "birth_time": "12:05:00",
+            "birth_time_status": "exact",
+            "location": prayagraj,
+            "reference_number": "",
+            "notes": "",
+        },
+    )
+    assert gen_resp.status_code == 200
+    gen_data = gen_resp.json()
+    assert gen_data["language"] == "hi"
+    temp_id = gen_data["temp_id"]
+
+    pdf_resp = client.get(f"/api/kundlis/temp/{temp_id}/pdf")
+    assert pdf_resp.status_code == 200
+    assert pdf_resp.content.startswith(b"%PDF")
+    reader = PdfReader(BytesIO(pdf_resp.content))
+    text = "\n".join(p.extract_text() or "" for p in reader.pages)
+    assert "लाखन सिंह चौहान" in text
+    assert "अवकाहड़ा चक्र" in text
+
+    save_resp = client.post("/api/kundlis", json={"temp_id": temp_id, "saved_name": "Lakhan Hindi Report"})
+    assert save_resp.status_code == 201
+    saved = save_resp.json()
+    assert saved["language"] == "hi"
+
+    saved_pdf_resp = client.get(f"/api/kundlis/{saved['id']}/pdf")
+    assert saved_pdf_resp.status_code == 200
+    saved_reader = PdfReader(BytesIO(saved_pdf_resp.content))
+    assert "अवकाहड़ा चक्र" in (saved_reader.pages[1].extract_text() or "")
+
+
+def test_user_registration_login_and_kundli_isolation():
+    """Verify public user registration hashes password, allows repeat login, and isolates saved Kundlis."""
+    client, fake_db, _ = _build_test_client()
+
+    # 1. Staff creates a record first
+    assert client.post("/api/auth/login", json={"identifier": "staff1", "password": "TestStaffPass123!"}).status_code == 200
+    prayagraj = client.post("/api/locations/search", json={"query": "Prayagraj", "limit": 1}).json()["results"][0]
+    staff_gen = client.post(
+        "/api/kundlis/generate",
+        json={
+            "person_name": "Staff Client",
+            "birth_date": "1992-01-15",
+            "birth_time": "09:30",
+            "birth_time_status": "exact",
+            "location": prayagraj,
+        },
+    ).json()
+    staff_saved = client.post(
+        "/api/kundlis",
+        json={"temp_id": staff_gen["temp_id"], "saved_name": "Staff Private Record"},
+    ).json()
+    client.post("/api/auth/logout")
+
+    # 2. Public user registers with email and password
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Ananya Mishra",
+            "email": "Ananya.Mishra@Example.com",
+            "password": "MySecretPass99",
+        },
+    )
+    assert reg.status_code == 201
+    reg_data = reg.json()
+    assert reg_data["user"]["email"] == "ananya.mishra@example.com"
+    assert reg_data["user"]["role"] == "user"
+
+    # Password must be stored as Argon2 hash, never plaintext
+    stored_user = next(u for u in fake_db["users"].docs if u["email"] == "ananya.mishra@example.com")
+    assert stored_user["password_hash"] != "MySecretPass99"
+    assert stored_user["password_hash"].startswith("$argon2")
+
+    # Duplicate email registration is rejected cleanly with 409
+    dup = client.post(
+        "/api/auth/register",
+        json={"full_name": "Dup User", "email": "ananya.mishra@example.com", "password": "OtherPassword1"},
+    )
+    assert dup.status_code == 409
+
+    # 3. Registered user generates and saves their own Kundli
+    user_gen = client.post(
+        "/api/kundlis/generate",
+        json={
+            "person_name": "Ananya Mishra",
+            "birth_date": "1997-08-22",
+            "birth_time": "07:15",
+            "birth_time_status": "exact",
+            "location": prayagraj,
+        },
+    )
+    assert user_gen.status_code == 200
+    user_saved = client.post(
+        "/api/kundlis",
+        json={"temp_id": user_gen.json()["temp_id"], "saved_name": "Ananya Own Kundli"},
+    ).json()
+
+    # 4. Registered user sees only their own Kundli and cannot access/modify staff's Kundli
+    own_list = client.get("/api/kundlis").json()
+    assert own_list["total"] == 1
+    assert own_list["items"][0]["id"] == user_saved["id"]
+
+    search_own = client.get("/api/kundlis?q=Ananya").json()
+    assert search_own["total"] == 1
+
+    assert client.get(f"/api/kundlis/{staff_saved['id']}").status_code == 403
+    assert client.get(f"/api/kundlis/{staff_saved['id']}/pdf").status_code == 403
+    assert client.patch(f"/api/kundlis/{staff_saved['id']}", json={"saved_name": "Hijack"}).status_code == 403
+    assert client.delete(f"/api/kundlis/{staff_saved['id']}").status_code == 403
+
+    # 5. Sign out and sign back in next time using registered email + password
+    assert client.post("/api/auth/logout").status_code == 200
+    relogin = client.post(
+        "/api/auth/login",
+        json={"identifier": "ananya.mishra@example.com", "password": "MySecretPass99"},
+    )
+    assert relogin.status_code == 200
+    assert relogin.json()["user"]["email"] == "ananya.mishra@example.com"
+    assert client.get("/api/kundlis").json()["total"] == 1
+
+

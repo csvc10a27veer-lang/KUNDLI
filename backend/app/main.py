@@ -2,8 +2,10 @@
 
 from contextlib import asynccontextmanager
 import logging
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pymongo.errors import PyMongoError, ServerSelectionTimeoutError
 
 from app.config import get_settings
 from app.db import close_db, connect_db
@@ -47,6 +49,24 @@ def create_app() -> FastAPI:
     app.include_router(locations.router)
     app.include_router(kundlis.router)
     app.include_router(settings.router)
+
+    @app.exception_handler(ServerSelectionTimeoutError)
+    async def db_timeout_handler(_: Request, exc: ServerSelectionTimeoutError):
+        logger.error("MongoDB unreachable: %s", exc)
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={
+                "detail": "Database connection unavailable. Please check your internet connection or MongoDB settings and try again."
+            },
+        )
+
+    @app.exception_handler(PyMongoError)
+    async def db_error_handler(_: Request, exc: PyMongoError):
+        logger.error("MongoDB error: %s", exc)
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"detail": "A database error occurred. Please try again."},
+        )
 
     @app.get("/api/health")
     async def health():

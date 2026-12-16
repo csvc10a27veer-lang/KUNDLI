@@ -36,8 +36,10 @@ class Settings(BaseSettings):
     temp_pdf_expiry_minutes: int = 30
 
     # Geocoding & Calculation
-    geocoding_provider: Literal["nominatim", "opencage", "offline_fallback"] = "nominatim"
+    geocoding_provider: Literal["google", "locationiq", "nominatim", "opencage", "offline_fallback"] = "nominatim"
     geocoding_user_agent: str = "VedicJyotishSansthanPrayagraj/1.0"
+    google_maps_api_key: str = ""
+    locationiq_api_key: str = ""
     opencage_api_key: str = ""
     ephemeris_provider: Literal["skyfield_jpl", "pyswisseph", "licensed_api"] = "skyfield_jpl"
     ephemeris_data_path: str = "ephemeris_data"

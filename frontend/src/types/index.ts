@@ -3,7 +3,7 @@ export interface UserPublic {
   username: string;
   email: string;
   full_name: string;
-  role: "admin" | "staff";
+  role: "admin" | "staff" | "user";
   is_active: boolean;
   last_login_at?: string | null;
   created_at: string;
@@ -88,6 +88,19 @@ export interface BirthLocationInput {
 
 export type BirthTimeStatus = "exact" | "approximate" | "unknown";
 export type GenderOption = "male" | "female" | "other";
+export type ReportLanguage =
+  | "en"
+  | "hi"
+  | "mr"
+  | "gu"
+  | "bn"
+  | "ta"
+  | "te"
+  | "kn"
+  | "ml"
+  | "pa"
+  | "or"
+  | "sa";
 
 export interface PlanetPosition {
   name: string;
@@ -149,6 +162,7 @@ export interface GenerateKundliResponse {
   suggested_filename: string;
   person_name: string;
   gender?: GenderOption | null;
+  language?: ReportLanguage;
   birth_date: string;
   birth_time: string | null;
   birth_time_status: BirthTimeStatus;
@@ -167,6 +181,7 @@ export interface SavedKundliSummary {
   filename: string;
   person_name: string;
   gender?: GenderOption | null;
+  language?: ReportLanguage;
   birth_date: string;
   birth_time: string | null;
   birth_time_status: BirthTimeStatus;

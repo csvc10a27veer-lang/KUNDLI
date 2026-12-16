@@ -7,6 +7,7 @@ import type {
   LocationSearchResponse,
   OrganizationSettings,
   PublicBranding,
+  ReportLanguage,
   SavedKundliListResponse,
   SavedKundliSummary,
   ServerCapabilities,
@@ -55,6 +56,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ identifier, password }),
     }),
+  register: (full_name: string, email: string, password: string) =>
+    request<AuthSessionResponse>("/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ full_name, email, password }),
+    }),
   logout: () => request<{ message: string }>("/api/auth/logout", { method: "POST" }),
   me: () => request<AuthSessionResponse>("/api/auth/me", { cache: "no-store" }),
 
@@ -83,6 +89,7 @@ export const api = {
   generateKundli: (payload: {
     person_name: string;
     gender?: GenderOption | null;
+    language: ReportLanguage;
     birth_date: string;
     birth_time: string | null;
     birth_time_status: BirthTimeStatus;
