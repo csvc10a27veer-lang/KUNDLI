@@ -348,3 +348,64 @@ def test_full_gujarati_report_builds_cleanly() -> None:
     assert "અવકાહડા ચક્ર" in all_text
 
 
+def test_hindi_pdf_mixed_latin_and_symbol_font_runs():
+    """Verify mixed Devanagari + Latin names, AM/PM, bullets, and degree signs split into proper font runs."""
+    from app.services.hindi_renderer import _split_font_runs
+
+    indic_f = object()
+    latin_f = object()
+    runs = _split_font_runs("जातक का नाम: Rahul Sharma • 14.29° AM", indic_f, latin_f)  # type: ignore[arg-type]
+    assert any(f is indic_f and "जातक का नाम" in s for s, f in runs)
+    assert any(f is latin_f and "Rahul Sharma" in s for s, f in runs)
+    assert any(f is latin_f and "•" in s for s, f in runs)
+    assert any(f is latin_f and "°" in s for s, f in runs)
+    assert any(f is latin_f and "AM" in s for s, f in runs)
+
+    loc = BirthLocationInput(
+        display_name="Davanagere, Karnataka, India",
+        city="Davanagere",
+        state="Karnataka",
+        country="India",
+        latitude=14.4644,
+        longitude=75.9218,
+        timezone="Asia/Kolkata",
+    )
+    org = OrganizationSettings(
+        organization_name="Vedic Jyotish Sansthan Prayagraj",
+        calculation_conventions=CalculationConventions(reviewer_confirmed=True),
+    )
+    settings = Settings(ephemeris_provider="skyfield_jpl", ephemeris_data_path="ephemeris_data")
+    req = GenerateKundliRequest(
+        person_name="Rahul Sharma",
+        gender="male",
+        birth_date=date(2005, 12, 23),
+        birth_time="02:00:00",
+        birth_time_status="exact",
+        location=loc,
+        language="hi",
+    )
+    meta, chart, _ = calculate_kundli(req, org.calculation_conventions, settings)
+    full_report = build_full_report_data(req.birth_date, req.location, meta, chart, org.calculation_conventions, settings)
+    pdf_bytes = generate_kundli_pdf(
+        person_name=req.person_name,
+        birth_date=req.birth_date,
+        birth_time=req.birth_time,
+        birth_time_status=req.birth_time_status,
+        location=req.location,
+        reference_number="",
+        notes="",
+        calc_meta=meta,
+        chart_data=chart,
+        org_settings=org,
+        gender=req.gender,
+        full_report=full_report,
+        language="hi",
+    )
+    reader = PdfReader(BytesIO(pdf_bytes))
+    assert len(reader.pages) >= 20
+    all_text = "\n".join(p.extract_text() or "" for p in reader.pages)
+    assert "Rahul Sharma" in all_text
+    assert "Davanagere" in all_text
+
+
+

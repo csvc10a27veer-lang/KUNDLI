@@ -16,6 +16,8 @@ from app.services.hindi_renderer import (
     HindiParagraph,
     HindiTable,
     draw_hindi_chrome,
+    reset_active_indic_language,
+    set_active_indic_language,
 )
 from app.services.report_texts_locales import IndicLocaleBundle, get_locale_bundle
 from app.services.vedic_tables import SIGN_NAMES
@@ -33,6 +35,7 @@ class HindiNumberedCanvas(canvas.Canvas):
         has_cover: bool = True,
         page_fmt: str = "पृष्ठ {page} / {total}",
         footer_rule: str = "समीक्षक द्वारा अनुमोदित नियम",
+        language: str = "hi",
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
@@ -43,6 +46,7 @@ class HindiNumberedCanvas(canvas.Canvas):
         self._has_cover = has_cover
         self._page_fmt = page_fmt
         self._footer_rule = footer_rule
+        self._language = language
 
     def showPage(self):
         self._saved_page_states.append(dict(self.__dict__))
@@ -62,6 +66,7 @@ class HindiNumberedCanvas(canvas.Canvas):
                 self._has_cover,
                 page_fmt=self._page_fmt,
                 footer_rule=self._footer_rule,
+                language=self._language,
             )
             super().showPage()
         super().save()
@@ -104,6 +109,44 @@ def generate_kundli_pdf_hindi(
     language: str = "hi",
 ) -> bytes:
     """Render the complete Vedic Jyotish Sansthan Prayagraj Kundli PDF in any supported Indic language."""
+    lang_token = set_active_indic_language(language)
+    try:
+        return _generate_kundli_pdf_hindi_impl(
+            person_name=person_name,
+            birth_date=birth_date,
+            birth_time=birth_time,
+            birth_time_status=birth_time_status,
+            location=location,
+            reference_number=reference_number,
+            notes=notes,
+            calc_meta=calc_meta,
+            chart_data=chart_data,
+            org_settings=org_settings,
+            logo_bytes=logo_bytes,
+            gender=gender,
+            full_report=full_report,
+            language=language,
+        )
+    finally:
+        reset_active_indic_language(lang_token)
+
+
+def _generate_kundli_pdf_hindi_impl(
+    person_name: str,
+    birth_date: date,
+    birth_time: str | None,
+    birth_time_status: str,
+    location: BirthLocationInput,
+    reference_number: str,
+    notes: str,
+    calc_meta: CalculationMetadata,
+    chart_data: ChartData,
+    org_settings: OrganizationSettings,
+    logo_bytes: bytes | None = None,
+    gender: str | None = None,
+    full_report: dict | None = None,
+    language: str = "hi",
+) -> bytes:
     b: IndicLocaleBundle = get_locale_bundle(language)
     ui = b.ui
     if not logo_bytes:
@@ -165,7 +208,7 @@ def generate_kundli_pdf_hindi(
         ct = Table([[c1, c2]], colWidths=[90 * mm, 90 * mm])
         ct.setStyle(TableStyle([("ALIGN", (0, 0), (-1, -1), "CENTER")]))
         story.append(ct)
-        doc.build(story, canvasmaker=lambda *a, **kw: HindiNumberedCanvas(*a, org_settings=org_settings, person_name=person_name, logo_bytes=logo_bytes, has_cover=False, page_fmt=ui["page_fmt"], footer_rule=ui["footer_rule"], **kw))
+        doc.build(story, canvasmaker=lambda *a, **kw: HindiNumberedCanvas(*a, org_settings=org_settings, person_name=person_name, logo_bytes=logo_bytes, has_cover=False, page_fmt=ui["page_fmt"], footer_rule=ui["footer_rule"], language=language, **kw))
         return buf.getvalue()
 
     av = full_report["avakahada"]
@@ -815,6 +858,7 @@ def generate_kundli_pdf_hindi(
             has_cover=True,
             page_fmt=ui["page_fmt"],
             footer_rule=ui["footer_rule"],
+            language=language,
             **kwargs,
         ),
     )

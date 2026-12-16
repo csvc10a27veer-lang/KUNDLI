@@ -1,5 +1,6 @@
 """HarfBuzz/libraqm-shaped Devanagari (Hindi) ReportLab Flowables, Tables, and North-Indian Charts."""
 
+from contextvars import ContextVar
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
@@ -30,6 +31,17 @@ _DIAMOND_CENTERS: dict[int, tuple[float, float]] = {
 }
 
 _FONT_REGISTERED = False
+_ACTIVE_INDIC_LANG: ContextVar[str] = ContextVar("active_indic_lang", default="hi")
+
+
+def set_active_indic_language(language: str):
+    """Set the active Indic script code for the current PDF build context."""
+    return _ACTIVE_INDIC_LANG.set(language or "hi")
+
+
+def reset_active_indic_language(token) -> None:
+    """Restore previous Indic script code after PDF build completes."""
+    _ACTIVE_INDIC_LANG.reset(token)
 
 
 _LINUX_NOTO_BY_LANG: dict[str, str] = {
@@ -88,18 +100,134 @@ def ensure_reportlab_hindi_font() -> str | None:
     return "VjspHindi"
 
 
+def resolve_latin_font() -> tuple[str, int, int] | None:
+    """Locate an OpenType/TrueType font with full Latin, digits, and symbol glyphs (•, °, —)."""
+    here = Path(__file__).resolve().parent.parent
+    candidates: list[tuple[Path, int, int]] = [
+        (here / "assets" / "fonts" / "Nirmala.ttc", 0, 1),
+        (Path(r"C:\Windows\Fonts\Nirmala.ttc"), 0, 1),
+        (Path("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf"), 0, 0),
+        (Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"), 0, 0),
+        (Path("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"), 0, 0),
+    ]
+    for path, reg_idx, bold_idx in candidates:
+        if path.exists():
+            return (str(path), reg_idx, bold_idx)
+    return None
+
+
 @lru_cache(maxsize=64)
-def _get_pil_font(px_size: int, bold: bool) -> ImageFont.FreeTypeFont:
-    info = resolve_devanagari_font()
+def _get_pil_font(px_size: int, bold: bool, language: str = "hi") -> ImageFont.FreeTypeFont:
+    info = resolve_indic_font(language)
     if not info:
         return ImageFont.load_default()
     path, reg_idx, bold_idx = info
+    if bold and reg_idx == bold_idx and path.endswith("-Regular.ttf"):
+        bold_candidate = Path(path.replace("-Regular.ttf", "-Bold.ttf"))
+        if bold_candidate.exists():
+            return ImageFont.truetype(str(bold_candidate), size=px_size, index=0)
     idx = bold_idx if bold else reg_idx
     return ImageFont.truetype(path, size=px_size, index=idx)
 
 
-def _wrap_text(text: str, font: ImageFont.FreeTypeFont, max_px: float) -> list[str]:
+@lru_cache(maxsize=64)
+def _get_latin_pil_font(px_size: int, bold: bool, language: str = "hi") -> ImageFont.FreeTypeFont:
+    # Single multi-script fonts like Nirmala.ttc already cover Latin, bullets, and degree signs cleanly.
+    indic_info = resolve_indic_font(language)
+    if indic_info and indic_info[0].lower().endswith("nirmala.ttc"):
+        return _get_pil_font(px_size, bold, language)
+
+    latin_info = resolve_latin_font()
+    if not latin_info:
+        return _get_pil_font(px_size, bold, language)
+    path, reg_idx, bold_idx = latin_info
+    if bold and reg_idx == bold_idx:
+        if path.endswith("-Regular.ttf"):
+            bold_candidate = Path(path.replace("-Regular.ttf", "-Bold.ttf"))
+            if bold_candidate.exists():
+                return ImageFont.truetype(str(bold_candidate), size=px_size, index=0)
+        elif path.endswith("DejaVuSans.ttf"):
+            bold_candidate = Path(path.replace("DejaVuSans.ttf", "DejaVuSans-Bold.ttf"))
+            if bold_candidate.exists():
+                return ImageFont.truetype(str(bold_candidate), size=px_size, index=0)
+    idx = bold_idx if bold else reg_idx
+    return ImageFont.truetype(path, size=px_size, index=idx)
+
+
+def _needs_latin_font(ch: str) -> bool | None:
+    """Return True for Latin/symbol chars missing in Noto Indic fonts, False for Indic, None for neutral."""
+    cp = ord(ch)
+    if 0x0900 <= cp <= 0x0DFF or 0x1CD0 <= cp <= 0x1CFF:
+        return False
+    if ("A" <= ch <= "Z") or ("a" <= ch <= "z") or (0x00A0 <= cp <= 0x024F) or ch in "•°—–₹·×÷±≈≠≤≥→←↑↓":
+        return True
+    return None
+
+
+def _split_font_runs(
+    text: str,
+    primary_font: ImageFont.FreeTypeFont,
+    latin_font: ImageFont.FreeTypeFont,
+) -> list[tuple[str, ImageFont.FreeTypeFont]]:
+    """Split mixed Indic/Latin strings into script runs so Noto Indic fonts never draw tofu boxes."""
+    if not text or primary_font is latin_font:
+        return [(text, primary_font)] if text else []
+
+    runs: list[tuple[str, ImageFont.FreeTypeFont]] = []
+    cur_chars: list[str] = []
+    cur_is_latin = False
+
+    for ch in text:
+        cls = _needs_latin_font(ch)
+        if cls is None:
+            cur_chars.append(ch)
+            continue
+        if not cur_chars:
+            cur_is_latin = cls
+            cur_chars.append(ch)
+        elif cls == cur_is_latin:
+            cur_chars.append(ch)
+        else:
+            runs.append(("".join(cur_chars), latin_font if cur_is_latin else primary_font))
+            cur_chars = [ch]
+            cur_is_latin = cls
+
+    if cur_chars:
+        runs.append(("".join(cur_chars), latin_font if cur_is_latin else primary_font))
+    return runs
+
+
+def _measure_mixed_text(
+    text: str,
+    primary_font: ImageFont.FreeTypeFont,
+    latin_font: ImageFont.FreeTypeFont,
+) -> float:
+    return sum(font.getlength(part) for part, font in _split_font_runs(text, primary_font, latin_font))
+
+
+def _draw_mixed_text(
+    draw: ImageDraw.ImageDraw,
+    x: float,
+    baseline_y: float,
+    text: str,
+    primary_font: ImageFont.FreeTypeFont,
+    latin_font: ImageFont.FreeTypeFont,
+    fill: str,
+) -> None:
+    cur_x = x
+    for part, font in _split_font_runs(text, primary_font, latin_font):
+        draw.text((cur_x, baseline_y), part, font=font, fill=fill, anchor="ls")
+        cur_x += font.getlength(part)
+
+
+def _wrap_text(
+    text: str,
+    font: ImageFont.FreeTypeFont,
+    max_px: float,
+    latin_font: ImageFont.FreeTypeFont | None = None,
+) -> list[str]:
     """Word-wrap text (preserving explicit newlines) to fit max_px."""
+    lf = latin_font or font
     lines: list[str] = []
     for raw_line in (text or "").split("\n"):
         if not raw_line:
@@ -109,7 +237,7 @@ def _wrap_text(text: str, font: ImageFont.FreeTypeFont, max_px: float) -> list[s
         cur = ""
         for w in words:
             cand = f"{cur} {w}".strip() if cur else w
-            if font.getlength(cand) <= max_px or not cur:
+            if _measure_mixed_text(cand, font, lf) <= max_px or not cur:
                 cur = cand
             else:
                 lines.append(cur)
@@ -126,18 +254,20 @@ def _render_strip_cached(
     bold: bool,
     color_hex: str,
     bg_hex: str | None,
+    language: str = "hi",
 ) -> tuple[bytes, float, float]:
     """Render a compact single-line text image strip (cached for headers/footers/labels)."""
     px = max(12, int(round(font_size * DPI_SCALE)))
-    font = _get_pil_font(px, bold)
-    w_px = max(8, int(round(font.getlength(text) + 8)))
-    h_px = max(12, int(round(px * 1.45)))
+    font = _get_pil_font(px, bold, language)
+    latin_font = _get_latin_pil_font(px, bold, language)
+    w_px = max(8, int(round(_measure_mixed_text(text, font, latin_font) + 8)))
+    h_px = max(14, int(round(px * 1.48)))
     if bg_hex:
         img = Image.new("RGB", (w_px, h_px), bg_hex)
     else:
         img = Image.new("RGBA", (w_px, h_px), (255, 255, 255, 0))
     draw = ImageDraw.Draw(img)
-    draw.text((2, int(round(px * 0.12))), text, font=font, fill=color_hex)
+    _draw_mixed_text(draw, 2.0, float(int(round(px * 1.04))), text, font, latin_font, color_hex)
     bio = BytesIO()
     img.save(bio, format="PNG")
     return bio.getvalue(), w_px / DPI_SCALE, h_px / DPI_SCALE
@@ -153,11 +283,13 @@ def draw_hindi_text_strip(
     color_hex: str = "#1C1917",
     align: str = "left",
     bg_hex: str | None = None,
+    language: str | None = None,
 ) -> None:
-    """Draw single-line Devanagari text onto a ReportLab canvas at exact coordinates."""
+    """Draw single-line Indic text onto a ReportLab canvas at exact coordinates."""
     if not text:
         return
-    png_bytes, w_pt, h_pt = _render_strip_cached(text, round(font_size, 2), bold, color_hex, bg_hex)
+    lang = language or _ACTIVE_INDIC_LANG.get()
+    png_bytes, w_pt, h_pt = _render_strip_cached(text, round(font_size, 2), bold, color_hex, bg_hex, lang)
     draw_x = x_pt
     if align == "center":
         draw_x = x_pt - w_pt / 2.0
@@ -212,6 +344,7 @@ class HindiParagraph(Flowable):
         self.spaceAfter = space_after
         self.bg_hex = bg_hex
         self.fixed_width = width_pt
+        self._language = _ACTIVE_INDIC_LANG.get()
         self._lines: list[str] = []
         self._line_h_pt = font_size * line_mult
         self._w_pt = width_pt
@@ -220,8 +353,9 @@ class HindiParagraph(Flowable):
     def wrap(self, availWidth: float, availHeight: float) -> tuple[float, float]:
         w_pt = min(self.fixed_width, availWidth) if availWidth else self.fixed_width
         px = max(12, int(round(self.font_size * DPI_SCALE)))
-        font = _get_pil_font(px, self.bold)
-        self._lines = _wrap_text(self.text, font, max(40.0, (w_pt - 4) * DPI_SCALE))
+        font = _get_pil_font(px, self.bold, self._language)
+        latin_font = _get_latin_pil_font(px, self.bold, self._language)
+        self._lines = _wrap_text(self.text, font, max(40.0, (w_pt - 4) * DPI_SCALE), latin_font)
         self._line_h_pt = self.font_size * self.line_mult
         self._w_pt = w_pt
         self._h_pt = max(self._line_h_pt, len(self._lines) * self._line_h_pt + 2.0)
@@ -230,7 +364,8 @@ class HindiParagraph(Flowable):
     def draw(self) -> None:
         c = self.canv
         px = max(12, int(round(self.font_size * DPI_SCALE)))
-        font = _get_pil_font(px, self.bold)
+        font = _get_pil_font(px, self.bold, self._language)
+        latin_font = _get_latin_pil_font(px, self.bold, self._language)
         w_px = max(16, int(round(self._w_pt * DPI_SCALE)))
         line_h_px = self._line_h_pt * DPI_SCALE
         h_px = max(16, int(round(self._h_pt * DPI_SCALE)))
@@ -240,15 +375,15 @@ class HindiParagraph(Flowable):
         for idx, line in enumerate(self._lines):
             if not line:
                 continue
-            lw = font.getlength(line)
+            lw = _measure_mixed_text(line, font, latin_font)
             if self.align == "center":
                 tx = max(0.0, (w_px - lw) / 2.0)
             elif self.align == "right":
                 tx = max(0.0, w_px - lw - 4.0)
             else:
                 tx = 2.0
-            ty = idx * line_h_px + px * 0.08
-            draw.text((tx, ty), line, font=font, fill=self.color_hex)
+            baseline_y = idx * line_h_px + px * 1.02
+            _draw_mixed_text(draw, tx, baseline_y, line, font, latin_font, self.color_hex)
 
         bio = BytesIO()
         img.save(bio, format="PNG")
@@ -304,6 +439,7 @@ class HindiTable(Flowable):
         self.bold_col0 = bold_col0
         self.header_cols = header_cols or set()
         self.spaceAfter = space_after
+        self._language = _ACTIVE_INDIC_LANG.get()
         self._layout: list[tuple[float, list[list[str]]]] = []
         self._total_w = sum(col_widths)
         self._total_h = 0.0
@@ -311,8 +447,10 @@ class HindiTable(Flowable):
 
     def _compute_layout(self) -> None:
         px = max(10, int(round(self.font_size * DPI_SCALE)))
-        reg_font = _get_pil_font(px, False)
-        bold_font = _get_pil_font(px, True)
+        reg_font = _get_pil_font(px, False, self._language)
+        bold_font = _get_pil_font(px, True, self._language)
+        reg_latin = _get_latin_pil_font(px, False, self._language)
+        bold_latin = _get_latin_pil_font(px, True, self._language)
         line_h_pt = self.font_size * 1.38
         self._layout = []
         total_h = 0.0
@@ -324,8 +462,9 @@ class HindiTable(Flowable):
                 w_pt = self.col_widths[c_idx]
                 use_bold = is_hdr or (self.bold_col0 and c_idx == 0) or (c_idx in self.header_cols)
                 f = bold_font if use_bold else reg_font
+                lf = bold_latin if use_bold else reg_latin
                 max_px = max(14.0, (w_pt - 2 * self.pad_x) * DPI_SCALE)
-                wlines = _wrap_text(str(cell_val), f, max_px)
+                wlines = _wrap_text(str(cell_val), f, max_px, lf)
                 wrapped_cells.append(wlines)
                 if len(wlines) > max_lines:
                     max_lines = len(wlines)
@@ -391,8 +530,10 @@ class HindiTable(Flowable):
     def draw(self) -> None:
         c = self.canv
         px = max(10, int(round(self.font_size * DPI_SCALE)))
-        reg_font = _get_pil_font(px, False)
-        bold_font = _get_pil_font(px, True)
+        reg_font = _get_pil_font(px, False, self._language)
+        bold_font = _get_pil_font(px, True, self._language)
+        reg_latin = _get_latin_pil_font(px, False, self._language)
+        bold_latin = _get_latin_pil_font(px, True, self._language)
         line_h_px = self.font_size * 1.38 * DPI_SCALE
 
         w_px = max(20, int(round(self._total_w * DPI_SCALE)) + 2)
@@ -418,13 +559,14 @@ class HindiTable(Flowable):
                 draw.rectangle([x_px, y_px, x_px + cw_px, y_px + rh_px], fill=cell_bg, outline=self.border_hex, width=1)
                 use_bold = is_hdr or (self.bold_col0 and c_idx == 0) or (c_idx in self.header_cols)
                 f = bold_font if use_bold else reg_font
+                lf = bold_latin if use_bold else reg_latin
                 txt_color = "#1C1917"
                 for li, line in enumerate(wlines):
                     if not line:
                         continue
                     tx = x_px + self.pad_x * DPI_SCALE
-                    ty = y_px + self.pad_y * DPI_SCALE + li * line_h_px
-                    draw.text((tx, ty), line, font=f, fill=txt_color)
+                    baseline_y = y_px + self.pad_y * DPI_SCALE + li * line_h_px + px * 0.96
+                    _draw_mixed_text(draw, tx, baseline_y, line, f, lf, txt_color)
                 x_px += cw_px
             y_px += rh_px
 
@@ -476,6 +618,7 @@ class HindiDiamondChart(Flowable):
         self.size_pt = size_pt
         self.ashtak_sarva = ashtak_sarva
         self.title_h = 15.0 if title else 0.0
+        self._language = _ACTIVE_INDIC_LANG.get()
 
     def wrap(self, availWidth: float, availHeight: float) -> tuple[float, float]:
         return self.size_pt, self.size_pt + self.title_h
@@ -518,6 +661,7 @@ class HindiDiamondChart(Flowable):
                 bold=True,
                 color_hex=self.primary_hex,
                 align="center",
+                language=self._language,
             )
 
         r_fs = 6.5 if s < 175 else 7.2
@@ -556,6 +700,7 @@ class HindiDiamondChart(Flowable):
                         color_hex="#1C1917",
                         align="center",
                         bg_hex=self.accent_hex,
+                        language=self._language,
                     )
                     if line2:
                         draw_hindi_text_strip(
@@ -568,6 +713,7 @@ class HindiDiamondChart(Flowable):
                             color_hex="#1C1917",
                             align="center",
                             bg_hex=self.accent_hex,
+                            language=self._language,
                         )
 
 
@@ -581,11 +727,13 @@ def draw_hindi_chrome(
     has_cover: bool,
     page_fmt: str = "पृष्ठ {page} / {total}",
     footer_rule: str = "समीक्षक द्वारा अनुमोदित नियम",
+    language: str | None = None,
 ) -> None:
     """Draw Indic cover borders or running page headers & footers with proper HarfBuzz shaping."""
     width, height = A4
     primary = colors.HexColor(org_settings.primary_color)
     secondary = colors.HexColor(org_settings.secondary_color)
+    lang = language or _ACTIVE_INDIC_LANG.get()
 
     c.saveState()
     if has_cover and page_number == 1:
@@ -599,7 +747,7 @@ def draw_hindi_chrome(
         return
 
     top_y = height - 13 * mm
-    draw_hindi_text_strip(c, person_name, 15 * mm, top_y, font_size=9.2, bold=False, color_hex="#1C1917", align="left")
+    draw_hindi_text_strip(c, person_name, 15 * mm, top_y, font_size=9.2, bold=False, color_hex="#1C1917", align="left", language=lang)
     draw_hindi_text_strip(
         c,
         org_settings.organization_name,
@@ -609,6 +757,7 @@ def draw_hindi_chrome(
         bold=True,
         color_hex=org_settings.primary_color,
         align="right",
+        language=lang,
     )
 
     c.setStrokeColor(colors.HexColor("#44403C"))
@@ -625,7 +774,7 @@ def draw_hindi_chrome(
         + (f" ({org_settings.phone})" if org_settings.phone else "")
         + f" — {footer_rule}"
     )
-    draw_hindi_text_strip(c, left_footer, 15 * mm, foot_y, font_size=7.4, bold=False, color_hex="#57534E", align="left")
+    draw_hindi_text_strip(c, left_footer, 15 * mm, foot_y, font_size=7.4, bold=False, color_hex="#57534E", align="left", language=lang)
     draw_hindi_text_strip(
         c,
         page_fmt.format(page=page_number, total=total_pages),
@@ -635,5 +784,6 @@ def draw_hindi_chrome(
         bold=False,
         color_hex="#57534E",
         align="right",
+        language=lang,
     )
     c.restoreState()
