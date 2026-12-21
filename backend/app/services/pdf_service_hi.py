@@ -153,6 +153,10 @@ def _generate_kundli_pdf_hindi_impl(
         default_logo = Path(__file__).resolve().parent.parent / "assets" / "vjsp-logo.png"
         if default_logo.exists():
             logo_bytes = default_logo.read_bytes()
+    if getattr(org_settings, "logo_shape", "circle") == "square" and logo_bytes:
+        from app.services.pdf_service import _fit_logo_to_shape
+
+        logo_bytes = _fit_logo_to_shape(logo_bytes, "square")
 
     primary_hex = org_settings.primary_color
     accent_hex = org_settings.accent_color
@@ -230,11 +234,14 @@ def _generate_kundli_pdf_hindi_impl(
         except Exception:
             pass
 
-    org_title_loc = (
-        b.org_title
-        if org_settings.organization_name.strip().lower() == "vedic jyotish sansthan prayagraj"
-        else org_settings.organization_name
-    )
+    org_name_clean = org_settings.organization_name.strip()
+    org_name_hi_clean = getattr(org_settings, "organization_name_hi", "").strip()
+    if org_name_clean.lower() == "vedic jyotish sansthan prayagraj":
+        org_title_loc = b.org_title
+    elif language in ("hi", "mr", "sa") and org_name_hi_clean:
+        org_title_loc = org_name_hi_clean
+    else:
+        org_title_loc = org_name_clean
     story.append(HindiParagraph(org_title_loc, font_size=21.0, bold=True, color_hex=primary_hex, align="center", space_after=4.0))
     if org_settings.tagline or org_settings.address:
         sub_line = " • ".join(p for p in [org_settings.tagline, org_settings.address] if p)

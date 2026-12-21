@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CheckCircle2, FileText, Globe, RotateCcw, ShieldAlert, Trash2, Upload } from "lucide-react";
+import { CheckCircle2, Circle, FileText, Globe, RotateCcw, ShieldAlert, Square, Trash2, Upload } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { api, ApiError } from "@/lib/api";
-import type { BrandingScope, OrganizationSettings, UserPublic } from "@/types";
+import type { BrandingScope, LogoShape, OrganizationSettings, UserPublic } from "@/types";
 
 const ALLOWED_LOGO_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const MAX_LOGO_BYTES = 2 * 1024 * 1024;
@@ -14,13 +14,19 @@ function buildFormFromSaved(saved: OrganizationSettings): OrganizationSettings {
     return {
       ...saved,
       organization_name: saved.pdf_organization_name || saved.organization_name,
+      organization_name_hi: saved.pdf_organization_name_hi || saved.organization_name_hi || "",
       tagline: saved.pdf_tagline,
       address: saved.pdf_address,
       phone: saved.pdf_phone,
       email: saved.pdf_email,
+      logo_shape: saved.pdf_logo_shape || saved.logo_shape || "circle",
     };
   }
-  return saved;
+  return {
+    ...saved,
+    organization_name_hi: saved.organization_name_hi || "",
+    logo_shape: saved.logo_shape || "circle",
+  };
 }
 
 function SettingsForm({
@@ -32,7 +38,8 @@ function SettingsForm({
   initial: OrganizationSettings;
   onSaved: () => Promise<void>;
 }) {
-  const isAdmin = user.role === "admin";
+  const isAdmin = user.role === "admin" || user.role === "user";
+  const isPersonalAccount = user.role === "user";
   const [form, setForm] = useState<OrganizationSettings>(() => buildFormFromSaved(initial));
   const [saving, setSaving] = useState(false);
   const [pendingLogoFile, setPendingLogoFile] = useState<File | null>(null);
@@ -63,10 +70,10 @@ function SettingsForm({
   const previewLogoSrc = pendingLogoPreviewUrl
     ? pendingLogoPreviewUrl
     : clearLogoRequested
-      ? "/images/vjsp-logo.png"
+      ? "/images/vjsp-logo.png?v=2"
       : savedCustomLogoActive
         ? savedLogoUrl
-        : "/images/vjsp-logo.png";
+        : "/images/vjsp-logo.png?v=2";
 
   const logoStatusText = pendingLogoPreviewUrl
     ? "New logo selected — original stays active until you click Save Settings."
@@ -104,6 +111,7 @@ function SettingsForm({
 
       const updated = await api.updateSettings({
         organization_name: form.organization_name,
+        organization_name_hi: form.organization_name_hi || "",
         tagline: form.tagline,
         address: form.address,
         phone: form.phone,
@@ -112,6 +120,7 @@ function SettingsForm({
         primary_color: form.primary_color,
         secondary_color: form.secondary_color,
         accent_color: form.accent_color,
+        logo_shape: form.logo_shape,
         branding_scope: scope,
         ai_explanations_enabled: form.ai_explanations_enabled,
         calculation_conventions: form.calculation_conventions,
@@ -184,6 +193,13 @@ function SettingsForm({
         </p>
       </div>
 
+      {isPersonalAccount && (
+        <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-[#480D0D]">
+          <Globe className="h-4 w-4 shrink-0 text-amber-800" />
+          These branding and calculation settings apply only to your own account and your generated Kundli PDFs.
+        </div>
+      )}
+
       {!isAdmin && (
         <div className="flex items-center gap-2 rounded-xl border border-stone-200 bg-white px-4 py-3 text-sm text-stone-700">
           <ShieldAlert className="h-4 w-4 text-saffron" />
@@ -214,11 +230,10 @@ function SettingsForm({
                 type="button"
                 disabled={!isAdmin}
                 onClick={() => setForm({ ...form, branding_scope: "site_and_pdf" })}
-                className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition ${
-                  form.branding_scope === "site_and_pdf"
-                    ? "border-amber-500 bg-amber-50/70 ring-1 ring-amber-400"
-                    : "border-stone-200 bg-white hover:bg-stone-50"
-                } disabled:cursor-not-allowed disabled:opacity-70`}
+                className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition ${form.branding_scope === "site_and_pdf"
+                  ? "border-amber-500 bg-amber-50/70 ring-1 ring-amber-400"
+                  : "border-stone-200 bg-white hover:bg-stone-50"
+                  } disabled:cursor-not-allowed disabled:opacity-70`}
               >
                 <Globe className="mt-0.5 h-4 w-4 shrink-0 text-amber-800" />
                 <div>
@@ -233,11 +248,10 @@ function SettingsForm({
                 type="button"
                 disabled={!isAdmin}
                 onClick={() => setForm({ ...form, branding_scope: "pdf_only" })}
-                className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition ${
-                  form.branding_scope === "pdf_only"
-                    ? "border-amber-500 bg-amber-50/70 ring-1 ring-amber-400"
-                    : "border-stone-200 bg-white hover:bg-stone-50"
-                } disabled:cursor-not-allowed disabled:opacity-70`}
+                className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition ${form.branding_scope === "pdf_only"
+                  ? "border-amber-500 bg-amber-50/70 ring-1 ring-amber-400"
+                  : "border-stone-200 bg-white hover:bg-stone-50"
+                  } disabled:cursor-not-allowed disabled:opacity-70`}
               >
                 <FileText className="mt-0.5 h-4 w-4 shrink-0 text-amber-800" />
                 <div>
@@ -262,7 +276,11 @@ function SettingsForm({
             <img
               src={previewLogoSrc}
               alt="Logo preview"
-              className="h-16 w-16 rounded-lg border border-stone-200 bg-white object-contain p-1"
+              className={`h-16 w-16 shrink-0 border border-stone-200 bg-white ${
+                form.logo_shape === "square"
+                  ? "rounded-lg object-cover"
+                  : "rounded-full object-contain p-0.5"
+              }`}
             />
             <div className="min-w-0 flex-1">
               <div className="text-sm font-medium text-stone-900">Organization Logo (PNG / JPEG / WEBP, max 2 MB)</div>
@@ -280,6 +298,32 @@ function SettingsForm({
                       className="hidden"
                     />
                   </label>
+
+                  <div className="inline-flex rounded-lg border border-stone-300 bg-white p-0.5" role="group" aria-label="Logo shape">
+                    {(
+                      [
+                        { value: "circle", label: "Circle", Icon: Circle },
+                        { value: "square", label: "Square", Icon: Square },
+                      ] as { value: LogoShape; label: string; Icon: typeof Circle }[]
+                    ).map(({ value, label, Icon }) => {
+                      const active = form.logo_shape === value;
+                      return (
+                        <button
+                          key={value}
+                          type="button"
+                          onClick={() => setForm({ ...form, logo_shape: value })}
+                          className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                            active
+                              ? "bg-amber-200 text-stone-950 font-semibold"
+                              : "text-stone-600 hover:bg-stone-50 hover:text-stone-900"
+                          }`}
+                        >
+                          <Icon className="h-3.5 w-3.5" />
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
 
                   {(pendingLogoPreviewUrl || savedCustomLogoActive) && !clearLogoRequested && (
                     <button
@@ -309,7 +353,7 @@ function SettingsForm({
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="block text-sm font-medium text-stone-800">Organization Name</label>
+              <label className="block text-sm font-medium text-stone-800">Organization Name (English)</label>
               <input
                 type="text"
                 disabled={!isAdmin}
@@ -319,6 +363,21 @@ function SettingsForm({
               />
             </div>
             <div>
+              <label className="block text-sm font-medium text-stone-800">
+                Organization Name (Hindi)
+                <span className="ml-1 text-[11px] font-normal text-stone-500">auto-updates on save</span>
+              </label>
+              <input
+                type="text"
+                disabled={!isAdmin}
+                value={form.organization_name_hi || ""}
+                onChange={(e) => setForm({ ...form, organization_name_hi: e.target.value })}
+                placeholder="Auto-generated from English name on save"
+                className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm disabled:bg-stone-50"
+                style={{ fontFamily: "var(--font-devanagari), sans-serif" }}
+              />
+            </div>
+            <div className="sm:col-span-2">
               <label className="block text-sm font-medium text-stone-800">Tagline (optional)</label>
               <input
                 type="text"

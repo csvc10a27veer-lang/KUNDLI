@@ -14,6 +14,7 @@ from app.deps import (
     _gridfs_dep,
     get_current_user,
     load_org_settings_and_logo,
+    settings_doc_id_for_user,
 )
 from app.models.auth import UserPublic
 from app.models.kundli import (
@@ -90,7 +91,12 @@ async def generate_kundli(
 ):
     """Validate birth details, run deterministic Vedic calculation, and render a temporary preview PDF."""
     await _cleanup_expired_temp_pdfs(db, bucket)
-    org_settings, logo_bytes = await load_org_settings_and_logo(db, bucket, for_pdf=True)
+    org_settings, logo_bytes = await load_org_settings_and_logo(
+        db,
+        bucket,
+        for_pdf=True,
+        doc_id=settings_doc_id_for_user(user),
+    )
 
     try:
         calc_meta, chart_data, warnings = calculate_kundli(

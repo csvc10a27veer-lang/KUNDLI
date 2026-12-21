@@ -43,12 +43,14 @@ class CalculationConventions(BaseModel):
 
 
 BrandingScope = Literal["site_and_pdf", "pdf_only"]
+LogoShape = Literal["circle", "square"]
 
 
 class OrganizationSettings(BaseModel):
     """Editable organization branding and calculation configuration."""
 
     organization_name: str = Field(default="Vedic Jyotish Sansthan Prayagraj", min_length=2, max_length=160)
+    organization_name_hi: str = Field(default="", max_length=200)
     tagline: str = Field(default="", max_length=200)
     address: str = Field(default="", max_length=300)
     phone: str = Field(default="", max_length=60)
@@ -58,13 +60,16 @@ class OrganizationSettings(BaseModel):
     secondary_color: str = Field(default="#B45309", pattern=r"^#[0-9A-Fa-f]{6}$")
     accent_color: str = Field(default="#FFFBEB", pattern=r"^#[0-9A-Fa-f]{6}$")
     has_logo: bool = False
+    logo_shape: LogoShape = "circle"
     branding_scope: BrandingScope = "site_and_pdf"
     pdf_organization_name: str = Field(default="", max_length=160)
+    pdf_organization_name_hi: str = Field(default="", max_length=200)
     pdf_tagline: str = Field(default="", max_length=200)
     pdf_address: str = Field(default="", max_length=300)
     pdf_phone: str = Field(default="", max_length=60)
     pdf_email: str = Field(default="", max_length=120)
     pdf_has_logo: bool = False
+    pdf_logo_shape: LogoShape = "circle"
     pdf_logo_cleared: bool = False
     ai_explanations_enabled: bool = False
     calculation_conventions: CalculationConventions = Field(default_factory=CalculationConventions)
@@ -73,6 +78,7 @@ class OrganizationSettings(BaseModel):
 
 class UpdateOrganizationSettingsRequest(BaseModel):
     organization_name: str = Field(..., min_length=2, max_length=160)
+    organization_name_hi: str = Field(default="", max_length=200)
     tagline: str = Field(default="", max_length=200)
     address: str = Field(default="", max_length=300)
     phone: str = Field(default="", max_length=60)
@@ -81,6 +87,7 @@ class UpdateOrganizationSettingsRequest(BaseModel):
     primary_color: str = Field(default="#7C2D12", pattern=r"^#[0-9A-Fa-f]{6}$")
     secondary_color: str = Field(default="#B45309", pattern=r"^#[0-9A-Fa-f]{6}$")
     accent_color: str = Field(default="#FFFBEB", pattern=r"^#[0-9A-Fa-f]{6}$")
+    logo_shape: LogoShape = "circle"
     branding_scope: BrandingScope = "site_and_pdf"
     ai_explanations_enabled: bool = False
     calculation_conventions: CalculationConventions

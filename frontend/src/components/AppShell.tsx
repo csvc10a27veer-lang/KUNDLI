@@ -5,6 +5,9 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   BookMarked,
+  Building2,
+  CheckCircle2,
+  CreditCard,
   LayoutDashboard,
   LogOut,
   Mail,
@@ -16,7 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
-import type { OrganizationSettings, UserPublic } from "@/types";
+import type { AccountType, OrganizationSettings, UserPublic } from "@/types";
 
 type FooterDocKey = "privacy" | "terms" | "help";
 
@@ -53,25 +56,105 @@ interface AppShellProps {
   }) => React.ReactNode;
 }
 
+// Module-level cache prevents "Verifying session..." flash on client-side page transitions
+let cachedUser: UserPublic | null = null;
+let cachedOrgSettings: OrganizationSettings | null = null;
+let cachedExpiresAt: Date | null = null;
+
+function clearAppShellCache() {
+  cachedUser = null;
+  cachedOrgSettings = null;
+  cachedExpiresAt = null;
+}
+
 export function AppShell({ children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const [user, setUser] = useState<UserPublic | null>(null);
-  const [orgSettings, setOrgSettings] = useState<OrganizationSettings | null>(null);
-  const [expiresAt, setExpiresAt] = useState<Date | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [user, setUser] = useState<UserPublic | null>(() => cachedUser);
+  const [orgSettings, setOrgSettings] = useState<OrganizationSettings | null>(() => cachedOrgSettings);
+  const [expiresAt, setExpiresAt] = useState<Date | null>(() => cachedExpiresAt);
+  const [loading, setLoading] = useState(() => !(cachedUser && cachedOrgSettings));
   const [activeFooterDoc, setActiveFooterDoc] = useState<FooterDocKey | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [profileType, setProfileType] = useState<AccountType>("personal");
+  const [profileName, setProfileName] = useState("");
+  const [profileMobile, setProfileMobile] = useState("");
+  const [profileAddress, setProfileAddress] = useState("");
+  const [profileOrgName, setProfileOrgName] = useState("");
+  const [profileHeadName, setProfileHeadName] = useState("");
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [profileSuccess, setProfileSuccess] = useState<string | null>(null);
+
+  const openProfileModal = () => {
+    if (!user) return;
+    setProfileType(user.account_type === "business" ? "business" : "personal");
+    setProfileName(user.full_name || "");
+    setProfileMobile(user.mobile || "");
+    setProfileAddress(user.address || "");
+    setProfileOrgName(user.organization_name || "");
+    setProfileHeadName(user.head_name || user.full_name || "");
+    setProfileError(null);
+    setProfileSuccess(null);
+    setMobileMenuOpen(false);
+    setProfileModalOpen(true);
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    setProfileError(null);
+    setProfileSuccess(null);
+
+    if (profileType === "business") {
+      if (profileOrgName.trim().length < 2) {
+        setProfileError("Please enter your organization name (at least 2 characters).");
+        return;
+      }
+      if (profileHeadName.trim().length < 2) {
+        setProfileError("Please enter the organization head name (at least 2 characters).");
+        return;
+      }
+    } else if (profileName.trim().length < 2) {
+      setProfileError("Please enter your name (at least 2 characters).");
+      return;
+    }
+
+    setProfileSaving(true);
+    try {
+      const updated = await api.updateProfile({
+        account_type: profileType,
+        full_name: profileName.trim(),
+        mobile: profileMobile.trim(),
+        address: profileAddress.trim(),
+        organization_name: profileOrgName.trim(),
+        head_name: profileHeadName.trim(),
+      });
+      cachedUser = updated;
+      setUser(updated);
+      setProfileSuccess("Profile details saved successfully.");
+    } catch (err) {
+      setProfileError(err instanceof ApiError ? err.message : "Failed to save profile details.");
+    } finally {
+      setProfileSaving(false);
+    }
+  };
 
   const loadSessionAndSettings = async () => {
     try {
       const [me, settings] = await Promise.all([api.me(), api.getSettings()]);
+      const nextExp = new Date(me.session_expires_at);
+      cachedUser = me.user;
+      cachedExpiresAt = nextExp;
+      cachedOrgSettings = settings;
       setUser(me.user);
-      setExpiresAt(new Date(me.session_expires_at));
+      setExpiresAt(nextExp);
       setOrgSettings(settings);
     } catch (err) {
+      clearAppShellCache();
       if (err instanceof ApiError && err.status === 401) {
         router.replace("/login?reason=session_expired");
         return;
@@ -108,6 +191,7 @@ export function AppShell({ children }: AppShellProps) {
     } catch {
       // Ignore network errors on sign out
     }
+    clearAppShellCache();
     setSignOutConfirmOpen(false);
     setSigningOut(false);
     router.replace("/login");
@@ -125,7 +209,7 @@ export function AppShell({ children }: AppShellProps) {
 
   const logoSrc = orgSettings.has_logo
     ? `/api/settings/logo?t=${encodeURIComponent(orgSettings.updated_at || "1")}`
-    : "/images/vjsp-logo.png";
+    : "/images/vjsp-logo.png?v=2";
   const footerAddress = orgSettings.address?.trim() || "Prayagraj, Uttar Pradesh, India";
   const footerEmail = orgSettings.email?.trim() || "support@vjsp.org";
   const footerPhone = orgSettings.phone?.trim() || "+91 98765 43210";
@@ -135,9 +219,14 @@ export function AppShell({ children }: AppShellProps) {
       className="flex min-h-screen flex-col"
       style={{
         background:
-          "radial-gradient(circle at 18% 18%, rgba(244, 197, 66, 0.22) 0%, transparent 45%), radial-gradient(circle at 84% 72%, rgba(217, 119, 6, 0.14) 0%, transparent 48%), linear-gradient(180deg, #FFFDF7 0%, #FAF3E3 55%, #F4E6C8 100%)",
+          "radial-gradient(circle at 18% 18%, rgba(244, 197, 66, 0.08) 0%, transparent 45%), radial-gradient(circle at 84% 72%, rgba(217, 119, 6, 0.05) 0%, transparent 48%), linear-gradient(180deg, #FFFFFF 0%, #FDFBF5 55%, #FAF4E6 100%)",
       }}
     >
+      <div
+        className={`flex min-h-screen flex-col transition duration-200 ${
+          profileModalOpen ? "pointer-events-none select-none blur-sm" : ""
+        }`}
+      >
       <header
         className="sticky top-0 z-30 overflow-hidden border-b-2 border-[#E5B95C]/90 text-white shadow-sm"
         style={{
@@ -169,7 +258,11 @@ export function AppShell({ children }: AppShellProps) {
               <img
                 src={logoSrc}
                 alt={orgSettings.organization_name}
-                className="h-10 w-10 shrink-0 rounded-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)] transition-transform group-hover:scale-105 sm:h-11 sm:w-11 lg:h-12 lg:w-12"
+                className={`h-10 w-10 shrink-0 drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)] transition-transform group-hover:scale-105 sm:h-11 sm:w-11 lg:h-12 lg:w-12 ${
+                  orgSettings.logo_shape === "square"
+                    ? "rounded-lg bg-white/95 object-cover"
+                    : "rounded-full object-contain"
+                }`}
               />
               <div className="min-w-0">
                 <span className="block truncate text-sm font-semibold tracking-tight text-white sm:text-[15px]">
@@ -187,50 +280,68 @@ export function AppShell({ children }: AppShellProps) {
           <nav className="hidden shrink-0 items-center gap-1.5 lg:flex" aria-label="Primary navigation">
             <Link
               href="/dashboard"
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition ${
-                pathname === "/dashboard"
-                  ? "bg-[#F3D37A] font-semibold text-[#3B0D11] shadow-sm"
-                  : "text-amber-50/90 hover:bg-white/10 hover:text-white"
-              }`}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition ${pathname === "/dashboard"
+                ? "bg-[#F3D37A] font-semibold text-[#3B0D11] shadow-sm"
+                : "text-amber-50/90 hover:bg-white/10 hover:text-white"
+                }`}
             >
               <LayoutDashboard className="h-4 w-4 shrink-0" />
               Dashboard
             </Link>
             <Link
               href="/saved"
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition ${
-                pathname === "/saved"
-                  ? "bg-[#F3D37A] font-semibold text-[#3B0D11] shadow-sm"
-                  : "text-amber-50/90 hover:bg-white/10 hover:text-white"
-              }`}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition ${pathname === "/saved"
+                ? "bg-[#F3D37A] font-semibold text-[#3B0D11] shadow-sm"
+                : "text-amber-50/90 hover:bg-white/10 hover:text-white"
+                }`}
             >
               <BookMarked className="h-4 w-4 shrink-0" />
               Saved Kundlis
             </Link>
-            {user.role !== "user" && (
-              <Link
-                href="/settings"
-                title="Organization Branding & Calculation Settings"
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition ${
-                  pathname === "/settings"
-                    ? "bg-[#F3D37A] font-semibold text-[#3B0D11] shadow-sm"
-                    : "text-amber-50/90 hover:bg-white/10 hover:text-white"
+            <Link
+              href="/plans"
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition ${pathname === "/plans"
+                ? "bg-[#F3D37A] font-semibold text-[#3B0D11] shadow-sm"
+                : "text-amber-50/90 hover:bg-white/10 hover:text-white"
                 }`}
-              >
-                <SettingsIcon className="h-4 w-4 shrink-0" />
-                <span>Settings</span>
-              </Link>
-            )}
+            >
+              <CreditCard className="h-4 w-4 shrink-0" />
+              Plans
+            </Link>
+            <Link
+              href="/settings"
+              title="Organization Branding & Calculation Settings"
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition ${pathname === "/settings"
+                ? "bg-[#F3D37A] font-semibold text-[#3B0D11] shadow-sm"
+                : "text-amber-50/90 hover:bg-white/10 hover:text-white"
+                }`}
+            >
+              <SettingsIcon className="h-4 w-4 shrink-0" />
+              <span>Settings</span>
+            </Link>
           </nav>
 
           {/* Right: user profile & sign out (desktop) */}
           <div className="hidden shrink-0 items-center gap-3 lg:flex">
             <div className="h-7 w-px bg-amber-200/25" aria-hidden="true" />
-            <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={openProfileModal}
+              title="Edit account & profile details"
+              className="flex items-center gap-2.5 rounded-xl px-2 py-1 text-left transition hover:bg-white/10"
+            >
               <div className="text-right leading-tight">
-                <div className="whitespace-nowrap text-xs font-semibold text-white">{user.full_name}</div>
+                <div className="whitespace-nowrap text-xs font-semibold text-white">
+                  {user.account_type === "business" && user.organization_name
+                    ? user.organization_name
+                    : user.full_name}
+                </div>
                 <div className="text-[10px] font-medium uppercase tracking-wider text-[#F3D37A]">
-                  {user.role === "user" ? "Member" : user.role}
+                  {user.account_type === "business"
+                    ? "Organization"
+                    : user.role === "user"
+                      ? "Personal"
+                      : user.role}
                 </div>
               </div>
               <div
@@ -239,7 +350,7 @@ export function AppShell({ children }: AppShellProps) {
               >
                 <User className="h-4 w-4" />
               </div>
-            </div>
+            </button>
             <button
               type="button"
               onClick={() => setSignOutConfirmOpen(true)}
@@ -265,7 +376,11 @@ export function AppShell({ children }: AppShellProps) {
         {/* Mobile / tablet collapsible three-line menu */}
         {mobileMenuOpen && (
           <div className="relative z-10 mx-4 mt-1 mb-2.5 rounded-2xl border border-amber-200/25 bg-[#3B080C]/90 p-2.5 shadow-lg backdrop-blur-md sm:mx-6 lg:hidden">
-            <div className="mb-2 flex items-center gap-2.5 border-b border-amber-200/15 px-2 pb-2">
+            <button
+              type="button"
+              onClick={openProfileModal}
+              className="mb-2 flex w-full items-center gap-2.5 rounded-xl border-b border-amber-200/15 px-2 pb-2 text-left transition hover:bg-white/10"
+            >
               <div
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F3D37A] text-[#3B0D11]"
                 aria-hidden="true"
@@ -273,22 +388,27 @@ export function AppShell({ children }: AppShellProps) {
                 <User className="h-4 w-4" />
               </div>
               <div className="min-w-0 flex-1 leading-tight">
-                <div className="truncate text-xs font-semibold text-white">{user.full_name}</div>
+                <div className="truncate text-xs font-semibold text-white">
+                  {user.account_type === "business" && user.organization_name
+                    ? user.organization_name
+                    : user.full_name}
+                </div>
                 <div className="text-[10px] font-medium uppercase tracking-wider text-[#F3D37A]">
-                  {user.role === "user" ? "Member" : user.role}
+                  {user.account_type === "business"
+                    ? "Organization • Tap to edit"
+                    : `${user.role === "user" ? "Personal" : user.role} • Tap to edit`}
                 </div>
               </div>
-            </div>
+            </button>
 
             <nav className="flex flex-col gap-1" aria-label="Mobile navigation">
               <Link
                 href="/dashboard"
                 onClick={() => setMobileMenuOpen(false)}
-                className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition ${
-                  pathname === "/dashboard"
-                    ? "bg-[#F3D37A] font-semibold text-[#3B0D11] shadow-sm"
-                    : "text-amber-50/90 hover:bg-white/10 hover:text-white"
-                }`}
+                className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition ${pathname === "/dashboard"
+                  ? "bg-[#F3D37A] font-semibold text-[#3B0D11] shadow-sm"
+                  : "text-amber-50/90 hover:bg-white/10 hover:text-white"
+                  }`}
               >
                 <LayoutDashboard className="h-4 w-4 shrink-0" />
                 Dashboard
@@ -296,29 +416,36 @@ export function AppShell({ children }: AppShellProps) {
               <Link
                 href="/saved"
                 onClick={() => setMobileMenuOpen(false)}
-                className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition ${
-                  pathname === "/saved"
-                    ? "bg-[#F3D37A] font-semibold text-[#3B0D11] shadow-sm"
-                    : "text-amber-50/90 hover:bg-white/10 hover:text-white"
-                }`}
+                className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition ${pathname === "/saved"
+                  ? "bg-[#F3D37A] font-semibold text-[#3B0D11] shadow-sm"
+                  : "text-amber-50/90 hover:bg-white/10 hover:text-white"
+                  }`}
               >
                 <BookMarked className="h-4 w-4 shrink-0" />
                 Saved Kundlis
               </Link>
-              {user.role !== "user" && (
-                <Link
-                  href="/settings"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition ${
-                    pathname === "/settings"
-                      ? "bg-[#F3D37A] font-semibold text-[#3B0D11] shadow-sm"
-                      : "text-amber-50/90 hover:bg-white/10 hover:text-white"
+              <Link
+                href="/plans"
+                onClick={() => setMobileMenuOpen(false)}
+                className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition ${pathname === "/plans"
+                  ? "bg-[#F3D37A] font-semibold text-[#3B0D11] shadow-sm"
+                  : "text-amber-50/90 hover:bg-white/10 hover:text-white"
                   }`}
-                >
-                  <SettingsIcon className="h-4 w-4 shrink-0" />
-                  Settings
-                </Link>
-              )}
+              >
+                <CreditCard className="h-4 w-4 shrink-0" />
+                Plans
+              </Link>
+              <Link
+                href="/settings"
+                onClick={() => setMobileMenuOpen(false)}
+                className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition ${pathname === "/settings"
+                  ? "bg-[#F3D37A] font-semibold text-[#3B0D11] shadow-sm"
+                  : "text-amber-50/90 hover:bg-white/10 hover:text-white"
+                  }`}
+              >
+                <SettingsIcon className="h-4 w-4 shrink-0" />
+                Settings
+              </Link>
             </nav>
 
             <div className="mt-2 border-t border-amber-200/15 pt-2">
@@ -493,6 +620,183 @@ export function AppShell({ children }: AppShellProps) {
           </div>
         </div>
       </footer>
+      </div>
+
+      {profileModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/50 p-4 backdrop-blur-md"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="account-profile-title"
+          onClick={() => {
+            if (!profileSaving) setProfileModalOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border-[1.5px] border-amber-500/85 bg-[#FFFCF7]/95 p-6 shadow-2xl ring-1 ring-inset ring-white/80 backdrop-blur-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-amber-200/70 pb-3">
+              <div>
+                <h2 id="account-profile-title" className="text-lg font-bold text-[#480D0D]">
+                  Account Details
+                </h2>
+                <p className="text-xs text-stone-600">
+                  Choose Organization or Personal User and update your contact details
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={profileSaving}
+                onClick={() => setProfileModalOpen(false)}
+                aria-label="Close profile dialog"
+                className="rounded-lg p-1 text-stone-400 hover:bg-amber-50 hover:text-stone-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* 2 options: Organization or Personal User */}
+            <div className="mt-4 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileType("business");
+                  setProfileError(null);
+                  setProfileSuccess(null);
+                }}
+                className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${
+                  profileType === "business"
+                    ? "border-[#701414] bg-[#701414] text-white shadow-sm"
+                    : "border-stone-200 bg-white text-stone-700 hover:bg-amber-50"
+                }`}
+              >
+                <Building2 className={`h-4 w-4 ${profileType === "business" ? "text-[#F3D37A]" : "text-amber-700"}`} />
+                Organization
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileType("personal");
+                  setProfileError(null);
+                  setProfileSuccess(null);
+                }}
+                className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${
+                  profileType === "personal"
+                    ? "border-[#701414] bg-[#701414] text-white shadow-sm"
+                    : "border-stone-200 bg-white text-stone-700 hover:bg-amber-50"
+                }`}
+              >
+                <User className={`h-4 w-4 ${profileType === "personal" ? "text-[#F3D37A]" : "text-amber-700"}`} />
+                Personal User
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveProfile} className="mt-4 space-y-3" noValidate>
+              {profileError && (
+                <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+                  {profileError}
+                </div>
+              )}
+              {profileSuccess && (
+                <div className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+                  <span>{profileSuccess}</span>
+                </div>
+              )}
+
+              {profileType === "business" ? (
+                <>
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700">Organization Name</label>
+                    <input
+                      type="text"
+                      value={profileOrgName}
+                      onChange={(e) => setProfileOrgName(e.target.value)}
+                      placeholder="Enter organization name"
+                      className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm text-stone-900 focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700">Organization Head Name</label>
+                    <input
+                      type="text"
+                      value={profileHeadName}
+                      onChange={(e) => setProfileHeadName(e.target.value)}
+                      placeholder="Enter head / contact person name"
+                      className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm text-stone-900 focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200"
+                    />
+                  </div>
+                </>
+              ) : (
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700">Name</label>
+                  <input
+                    type="text"
+                    value={profileName}
+                    onChange={(e) => setProfileName(e.target.value)}
+                    placeholder="Enter your full name"
+                    className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm text-stone-900 focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700">Phone Number</label>
+                <input
+                  type="tel"
+                  value={profileMobile}
+                  onChange={(e) => setProfileMobile(e.target.value)}
+                  placeholder="Enter phone number"
+                  className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm text-stone-900 focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700">
+                  Registered Email <span className="font-normal text-stone-400">(from registration)</span>
+                </label>
+                <input
+                  type="email"
+                  value={user.email}
+                  readOnly
+                  disabled
+                  className="mt-1 w-full cursor-not-allowed rounded-xl border border-stone-200 bg-stone-100 px-3 py-2 text-sm text-stone-600"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700">Address</label>
+                <textarea
+                  rows={2}
+                  value={profileAddress}
+                  onChange={(e) => setProfileAddress(e.target.value)}
+                  placeholder="Enter address"
+                  className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm text-stone-900 focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={profileSaving}
+                  onClick={() => setProfileModalOpen(false)}
+                  className="rounded-xl border border-stone-200 bg-white px-4 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  disabled={profileSaving}
+                  className="rounded-xl bg-[#701414] px-5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#480D0D] disabled:opacity-60"
+                >
+                  {profileSaving ? "Saving..." : "Save Details"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {activeFooterDoc && (
         <div

@@ -327,6 +327,23 @@ def _build_cover_emblem(primary_hex: str, secondary_hex: str) -> Drawing:
     return d
 
 
+def _fit_logo_to_shape(logo_bytes: bytes | None, logo_shape: str) -> bytes | None:
+    if not logo_bytes or logo_shape != "square":
+        return logo_bytes
+    try:
+        from PIL import Image, ImageOps
+
+        with Image.open(BytesIO(logo_bytes)) as img:
+            img_rgba = img.convert("RGBA")
+            size = max(256, min(768, max(img_rgba.size)))
+            fitted = ImageOps.fit(img_rgba, (size, size), method=Image.Resampling.LANCZOS, centering=(0.5, 0.5))
+            out = BytesIO()
+            fitted.save(out, format="PNG")
+            return out.getvalue()
+    except Exception:
+        return logo_bytes
+
+
 def generate_kundli_pdf(
     person_name: str,
     birth_date: date,
@@ -367,6 +384,7 @@ def generate_kundli_pdf(
         default_logo = Path(__file__).resolve().parent.parent / "assets" / "vjsp-logo.png"
         if default_logo.exists():
             logo_bytes = default_logo.read_bytes()
+    logo_bytes = _fit_logo_to_shape(logo_bytes, getattr(org_settings, "logo_shape", "circle"))
 
     buf = BytesIO()
     has_cover = full_report is not None

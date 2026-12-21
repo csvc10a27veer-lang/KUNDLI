@@ -612,5 +612,377 @@ def test_settings_branding_scope_and_logo_clear():
     assert after_relogin["has_logo"] is True
 
 
+def test_admin_dashboard_users_plans_and_coupons():
+    """Verify admin overview, user search/membership grant-revoke, plans, and coupons rules."""
+    from datetime import timedelta
+
+    client, fake_db, _ = _build_test_client()
+    now = datetime.now(timezone.utc)
+    # Seed a business user with mobile number and rating, and a past-date user
+    fake_db["users"].docs.append(
+        {
+            "_id": ObjectId(),
+            "username": "bizuser",
+            "email": "biz@example.org",
+            "full_name": "Ramesh Gupta",
+            "mobile": "9876501234",
+            "role": "user",
+            "account_type": "business",
+            "plan": "free",
+            "rating": 4.5,
+            "password_hash": hash_password("BizPass123"),
+            "is_active": True,
+            "created_at": now - timedelta(days=2),
+            "updated_at": now,
+        }
+    )
+
+    # Non-admin staff must be rejected with 403
+    assert client.post("/api/auth/login", json={"identifier": "staff1", "password": "TestStaffPass123!"}).status_code == 200
+    assert client.get("/api/admin/overview").status_code == 403
+    assert client.get("/api/admin/users").status_code == 403
+    assert client.get("/api/admin/plans").status_code == 403
+    assert client.get("/api/admin/coupons").status_code == 403
+    assert client.post("/api/auth/logout").status_code == 200
+
+    # Admin signs in
+    assert client.post("/api/auth/login", json={"identifier": "admin1", "password": "TestAdminPass123!"}).status_code == 200
+
+    # 1. Overview
+    ov = client.get("/api/admin/overview")
+    assert ov.status_code == 200
+    ov_data = ov.json()
+    assert ov_data["total_users"] == 3
+    assert ov_data["business_users"] == 1
+    assert ov_data["free_users"] == 3
+    assert ov_data["premium_users"] == 0
+    assert ov_data["rating_count"] == 1
+    assert ov_data["average_rating"] == 4.5
+    assert ov_data["new_users_last_7_days"] >= 1
+    assert "last_updated_at" in ov_data
+
+    # 2. Search users by name and mobile + grant/revoke membership
+    by_mobile = client.get("/api/admin/users?q=9876501234").json()
+    assert by_mobile["total"] == 1
+    biz_id = by_mobile["items"][0]["id"]
+    assert by_mobile["items"][0]["account_type"] == "business"
+    assert by_mobile["items"][0]["membership_status"] == "free"
+
+    # Invalid custom duration rejected (0 and 3651)
+    assert client.post(
+        f"/api/admin/users/{biz_id}/grant-membership",
+        json={"plan": "personal", "duration_type": "custom", "custom_days": 0},
+    ).status_code == 422
+    assert client.post(
+        f"/api/admin/users/{biz_id}/grant-membership",
+        json={"plan": "personal", "duration_type": "custom", "custom_days": 3651},
+    ).status_code == 422
+
+    # Grant custom 45-day Business membership
+    granted = client.post(
+        f"/api/admin/users/{biz_id}/grant-membership",
+        json={"plan": "business", "duration_type": "custom", "custom_days": 45},
+    )
+    assert granted.status_code == 200
+    assert granted.json()["membership_status"] == "business"
+    assert granted.json()["membership_expires_at"] is not None
+
+    # Overview updates premium count
+    ov2 = client.get("/api/admin/overview").json()
+    assert ov2["premium_users"] == 1
+    assert ov2["free_users"] == 2
+
+    # Revoke membership returns user to Free plan
+    revoked = client.post(f"/api/admin/users/{biz_id}/revoke-membership")
+    assert revoked.status_code == 200
+    assert revoked.json()["plan"] == "free"
+    assert revoked.json()["membership_status"] == "free"
+    assert revoked.json()["membership_expires_at"] is None
+
+    # 3. Plans list & update (including Free plan Kundli allowance & per-Kundli price)
+    plans = client.get("/api/admin/plans").json()
+    assert len(plans) == 3
+    free_plan = next(p for p in plans if p["slug"] == "free")
+    assert free_plan["free_kundli_limit"] == 3
+    upd_free = client.put(
+        f"/api/admin/plans/{free_plan['id']}",
+        json={
+            "name": "Free Starter",
+            "monthly_price": 0,
+            "yearly_price": 0,
+            "free_kundli_limit": 5,
+            "per_kundli_price": 49.0,
+        },
+    )
+    assert upd_free.status_code == 200
+    assert upd_free.json()["free_kundli_limit"] == 5
+    assert upd_free.json()["per_kundli_price"] == 49.0
+
+    personal_plan = next(p for p in plans if p["slug"] == "personal")
+    upd_plan = client.put(
+        f"/api/admin/plans/{personal_plan['id']}",
+        json={
+            "name": "Basic Gold",
+            "monthly_price": 249,
+            "yearly_price": 2499,
+            "kundlis_per_day": 10,
+            "kundlis_per_month": 100,
+            "kundlis_per_year": 1000,
+        },
+    )
+    assert upd_plan.status_code == 200
+    assert upd_plan.json()["name"] == "Basic Gold"
+    assert upd_plan.json()["monthly_price"] == 249.0
+    assert upd_plan.json()["kundlis_per_day"] == 10
+    assert upd_plan.json()["kundlis_per_month"] == 100
+    assert upd_plan.json()["kundlis_per_year"] == 1000
+
+    premium_plan = next(p for p in plans if p["slug"] == "business")
+    upd_prem = client.put(
+        f"/api/admin/plans/{premium_plan['id']}",
+        json={
+            "name": "Premium Plan",
+            "monthly_price": 499,
+            "yearly_price": 4999,
+            "kundlis_per_day": 30,
+            "kundlis_per_month": 300,
+            "kundlis_per_year": 3000,
+        },
+    )
+    assert upd_prem.status_code == 200
+    assert upd_prem.json()["kundlis_per_day"] == 30
+    assert upd_prem.json()["kundlis_per_month"] == 300
+    assert upd_prem.json()["kundlis_per_year"] == 3000
+
+    # 4. Coupons validation & lifecycle
+    today_d = datetime.now().date()
+    future_iso = (today_d + timedelta(days=15)).isoformat()
+    past_iso = (today_d - timedelta(days=1)).isoformat()
+
+    # Reject past expiry date, bad code, free_access with 'any' plan, percent > 100, flat <= 0
+    assert client.post(
+        "/api/admin/coupons",
+        json={"coupon_type": "percent_discount", "target_plan": "any", "discount_value": 20, "expires_at": past_iso},
+    ).status_code == 422
+    assert client.post(
+        "/api/admin/coupons",
+        json={"code": "AB", "coupon_type": "percent_discount", "target_plan": "any", "discount_value": 20, "expires_at": future_iso},
+    ).status_code == 422
+    assert client.post(
+        "/api/admin/coupons",
+        json={"coupon_type": "free_access", "target_plan": "any", "free_access_days": 30, "expires_at": future_iso},
+    ).status_code == 422
+    assert client.post(
+        "/api/admin/coupons",
+        json={"coupon_type": "percent_discount", "target_plan": "any", "discount_value": 105, "expires_at": future_iso},
+    ).status_code == 422
+    assert client.post(
+        "/api/admin/coupons",
+        json={"coupon_type": "flat_discount", "target_plan": "business", "discount_value": 0, "expires_at": future_iso},
+    ).status_code == 422
+
+    # Auto-generated code when blank
+    c_auto = client.post(
+        "/api/admin/coupons",
+        json={
+            "code": "",
+            "coupon_type": "free_access",
+            "target_plan": "personal",
+            "free_access_days": 14,
+            "max_redemptions": 25,
+            "expires_at": future_iso,
+            "note": "Launch trial",
+        },
+    )
+    assert c_auto.status_code == 201
+    auto_data = c_auto.json()
+    assert 4 <= len(auto_data["code"]) <= 20
+    assert auto_data["status"] == "active"
+
+    # Explicit code + discount on any plan
+    c_disc = client.post(
+        "/api/admin/coupons",
+        json={
+            "code": "SAVE20",
+            "coupon_type": "percent_discount",
+            "target_plan": "any",
+            "discount_value": 20,
+            "expires_at": future_iso,
+        },
+    )
+    assert c_disc.status_code == 201
+    assert c_disc.json()["code"] == "SAVE20"
+
+    # Search by code
+    found = client.get("/api/admin/coupons?q=SAVE20").json()
+    assert len(found) == 1 and found[0]["code"] == "SAVE20"
+
+    # Disable coupon and verify filter
+    dis = client.patch(f"/api/admin/coupons/{c_disc.json()['id']}/status", json={"is_active": False})
+    assert dis.status_code == 200
+    assert dis.json()["status"] == "disabled"
+    assert len(client.get("/api/admin/coupons?status=disabled").json()) == 1
+    assert len(client.get("/api/admin/coupons?status=active").json()) == 1
+
+
+def test_user_profile_organization_and_personal_update():
+    """Verify users can update Organization or Personal profile while keeping registered email locked."""
+    client, _, _ = _build_test_client()
+
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Priya Tiwari",
+            "email": "priya.tiwari@example.com",
+            "password": "UserPass123",
+        },
+    )
+    assert reg.status_code == 201
+
+    # Switch to Organization profile
+    org_upd = client.put(
+        "/api/auth/profile",
+        json={
+            "account_type": "business",
+            "organization_name": "Tiwari Jyotish Kendra",
+            "head_name": "Pt. Rajesh Tiwari",
+            "mobile": "9811122233",
+            "address": "Civil Lines, Prayagraj",
+            "full_name": "Priya Tiwari",
+        },
+    )
+    assert org_upd.status_code == 200
+    org_data = org_upd.json()
+    assert org_data["email"] == "priya.tiwari@example.com"
+    assert org_data["account_type"] == "business"
+    assert org_data["organization_name"] == "Tiwari Jyotish Kendra"
+    assert org_data["head_name"] == "Pt. Rajesh Tiwari"
+    assert org_data["mobile"] == "9811122233"
+    assert org_data["address"] == "Civil Lines, Prayagraj"
+
+    # Switch back to Personal User profile
+    pers_upd = client.put(
+        "/api/auth/profile",
+        json={
+            "account_type": "personal",
+            "full_name": "Priya Sharma",
+            "mobile": "9811199999",
+            "address": "Koraon, Prayagraj",
+            "organization_name": "",
+            "head_name": "",
+        },
+    )
+    assert pers_upd.status_code == 200
+    pers_data = pers_upd.json()
+    assert pers_data["email"] == "priya.tiwari@example.com"
+    assert pers_data["account_type"] == "personal"
+    assert pers_data["full_name"] == "Priya Sharma"
+    assert pers_data["mobile"] == "9811199999"
+
+    # Persists across /api/auth/me
+    me = client.get("/api/auth/me").json()["user"]
+    assert me["full_name"] == "Priya Sharma"
+    assert me["mobile"] == "9811199999"
+    assert me["address"] == "Koraon, Prayagraj"
+
+
+def test_per_user_settings_isolation_and_admin_view_edit():
+    """Verify every registered user has isolated organization settings viewable/editable by admin."""
+    client, _, _ = _build_test_client()
+
+    # Register user A
+    reg_a = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Org Alpha Owner",
+            "email": "alpha@example.com",
+            "password": "AlphaPassword123",
+        },
+    )
+    assert reg_a.status_code == 201
+    user_a_id = reg_a.json()["user"]["id"]
+
+    # User A saves custom organization settings & logo
+    upd_a = client.put(
+        "/api/settings",
+        json={
+            "organization_name": "Alpha Jyotish Kendra",
+            "organization_name_hi": "अल्फा ज्योतिष केंद्र",
+            "phone": "+91 90000 11111",
+            "logo_shape": "square",
+            "branding_scope": "site_and_pdf",
+            "calculation_conventions": {},
+        },
+    )
+    assert upd_a.status_code == 200
+    assert upd_a.json()["organization_name"] == "Alpha Jyotish Kendra"
+    assert upd_a.json()["organization_name_hi"] == "अल्फा ज्योतिष केंद्र"
+    assert upd_a.json()["logo_shape"] == "square"
+
+    # Global public branding remains default (not overwritten by user A)
+    pub = client.get("/api/settings/public").json()
+    assert pub["organization_name"] != "Alpha Jyotish Kendra"
+
+    # Register user B and confirm isolation
+    client.post("/api/auth/logout")
+    reg_b = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Org Beta Owner",
+            "email": "beta@example.com",
+            "password": "BetaPassword123",
+        },
+    )
+    assert reg_b.status_code == 201
+    settings_b = client.get("/api/settings").json()
+    assert settings_b["organization_name"] != "Alpha Jyotish Kendra"
+
+    # Log in as admin and view + edit user A's settings
+    client.post("/api/auth/logout")
+    assert (
+        client.post(
+            "/api/auth/login",
+            json={"identifier": "admin1", "password": "TestAdminPass123!"},
+        ).status_code
+        == 200
+    )
+    view_a = client.get(f"/api/admin/users/{user_a_id}/settings")
+    assert view_a.status_code == 200
+    assert view_a.json()["organization_name"] == "Alpha Jyotish Kendra"
+    assert view_a.json()["phone"] == "+91 90000 11111"
+
+    edit_a = client.put(
+        f"/api/admin/users/{user_a_id}/settings",
+        json={
+            "organization_name": "Alpha Jyotish Updated",
+            "organization_name_hi": "अल्फा ज्योतिष अपडेटेड",
+            "phone": "+91 90000 22222",
+            "logo_shape": "circle",
+            "branding_scope": "site_and_pdf",
+            "calculation_conventions": {},
+        },
+    )
+    assert edit_a.status_code == 200
+    assert edit_a.json()["organization_name"] == "Alpha Jyotish Updated"
+    assert edit_a.json()["phone"] == "+91 90000 22222"
+
+    # Verify user A sees admin's edit while global default stays untouched
+    client.post("/api/auth/logout")
+    assert (
+        client.post(
+            "/api/auth/login",
+            json={"identifier": "alpha@example.com", "password": "AlphaPassword123"},
+        ).status_code
+        == 200
+    )
+    refreshed_a = client.get("/api/settings").json()
+    assert refreshed_a["organization_name"] == "Alpha Jyotish Updated"
+    assert refreshed_a["organization_name_hi"] == "अल्फा ज्योतिष अपडेटेड"
+    assert refreshed_a["phone"] == "+91 90000 22222"
+    assert client.get("/api/settings/public").json()["organization_name"] != "Alpha Jyotish Updated"
+
+
+
+
 
 

@@ -422,10 +422,14 @@ export function KundliWorkspace({ user, orgSettings }: KundliWorkspaceProps) {
               src={
                 orgSettings.has_logo
                   ? `/api/settings/logo?t=${encodeURIComponent(orgSettings.updated_at || "1")}`
-                  : "/images/vjsp-logo.png"
+                  : "/images/vjsp-logo.png?v=2"
               }
               alt={orgSettings.organization_name}
-              className="h-10 w-10 shrink-0 rounded-full object-contain drop-shadow-xs"
+              className={`h-10 w-10 shrink-0 drop-shadow-sm ${
+                orgSettings.logo_shape === "square"
+                  ? "rounded-lg object-cover"
+                  : "rounded-full object-contain"
+              }`}
             />
             <div>
               <h1 className="text-lg font-bold tracking-tight text-stone-900 sm:text-xl">New Kundli</h1>
@@ -695,23 +699,9 @@ export function KundliWorkspace({ user, orgSettings }: KundliWorkspaceProps) {
             </div>
 
             <div className="relative">
-              <div className="flex items-center justify-between gap-2">
-                <label htmlFor="place_search" className="text-sm font-medium text-stone-700">
-                  Birth place
-                </label>
-                {!hasSelectedLocation && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHasSelectedLocation(true);
-                      setEditingLocationManually(true);
-                    }}
-                    className="text-xs font-medium text-amber-800 hover:underline"
-                  >
-                    Enter manually
-                  </button>
-                )}
-              </div>
+              <label htmlFor="place_search" className="block text-sm font-medium text-stone-700">
+                Birth place
+              </label>
               <div className="mt-1.5 flex gap-2">
                 <div className="relative flex-1">
                   <MapPin className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-amber-700/70" />
@@ -766,78 +756,6 @@ export function KundliWorkspace({ user, orgSettings }: KundliWorkspaceProps) {
                 </ul>
               )}
 
-              {hasSelectedLocation && (
-                <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50/50 px-3 py-2 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium text-stone-800">
-                      {[selectedLocation.city, selectedLocation.state, selectedLocation.country]
-                        .filter(Boolean)
-                        .join(", ")}{" "}
-                      • {selectedLocation.latitude}°, {selectedLocation.longitude}° ({selectedLocation.timezone})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setEditingLocationManually((v) => !v)}
-                      className="shrink-0 font-semibold text-terracotta hover:underline"
-                    >
-                      {editingLocationManually ? "Done" : "Correct place"}
-                    </button>
-                  </div>
-
-                  {editingLocationManually && (
-                    <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-amber-200/70 pt-2.5">
-                      <input
-                        type="text"
-                        value={selectedLocation.city}
-                        onChange={(e) => setSelectedLocation({ ...selectedLocation, city: e.target.value })}
-                        placeholder="City"
-                        className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
-                      />
-                      <input
-                        type="text"
-                        value={selectedLocation.state}
-                        onChange={(e) => setSelectedLocation({ ...selectedLocation, state: e.target.value })}
-                        placeholder="State"
-                        className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
-                      />
-                      <input
-                        type="text"
-                        value={selectedLocation.country}
-                        onChange={(e) => setSelectedLocation({ ...selectedLocation, country: e.target.value })}
-                        placeholder="Country"
-                        className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
-                      />
-                      <input
-                        type="text"
-                        value={selectedLocation.timezone}
-                        onChange={(e) => setSelectedLocation({ ...selectedLocation, timezone: e.target.value })}
-                        placeholder="IANA Time Zone (e.g. Asia/Kolkata)"
-                        className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
-                      />
-                      <input
-                        type="number"
-                        step="0.0001"
-                        value={selectedLocation.latitude}
-                        onChange={(e) =>
-                          setSelectedLocation({ ...selectedLocation, latitude: Number(e.target.value) })
-                        }
-                        placeholder="Latitude"
-                        className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
-                      />
-                      <input
-                        type="number"
-                        step="0.0001"
-                        value={selectedLocation.longitude}
-                        onChange={(e) =>
-                          setSelectedLocation({ ...selectedLocation, longitude: Number(e.target.value) })
-                        }
-                        placeholder="Longitude"
-                        className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
-                      />
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
           </div>
 

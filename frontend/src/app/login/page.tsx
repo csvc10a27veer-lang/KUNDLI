@@ -48,16 +48,18 @@ function GoldLotus({ className }: { className?: string }) {
 
 function LoginFormContent() {
   const router = useRouter();
-  const searchParams = useSearchParams(); 
+  const searchParams = useSearchParams();
   const reason = searchParams.get("reason");
 
   const [branding, setBranding] = useState<PublicBranding>({
-    organization_name: "Vedic Jyotish Sansthan Prayagraj",
+    organization_name: "Vedic Marg",
+    organization_name_hi: "वैदिक मार्ग",
     tagline: "Authorized Staff Sign-In",
     primary_color: "#701414",
     secondary_color: "#F4C542",
     accent_color: "#FFF4E4",
     has_logo: false,
+    logo_shape: "square",
   });
   const [mode, setMode] = useState<"login" | "register">(
     searchParams.get("mode") === "register" ? "register" : "login"
@@ -135,8 +137,12 @@ function LoginFormContent() {
 
     setSubmitting(true);
     try {
-      await api.login(identifier.trim(), password);
-      router.replace("/dashboard");
+      const session = await api.login(identifier.trim(), password);
+      if (session.user.role === "admin" && session.user.email.toLowerCase() === "fourise@gmail.com") {
+        router.replace("/admin");
+      } else {
+        router.replace("/dashboard");
+      }
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
@@ -147,6 +153,12 @@ function LoginFormContent() {
       setSubmitting(false);
     }
   };
+
+  const isDefaultOrg =
+    branding.organization_name.trim().toLowerCase() === "vedic jyotish sansthan prayagraj";
+  const hindiOrgName = isDefaultOrg
+    ? "वैदिक ज्योतिष संस्थान प्रयागराज"
+    : branding.organization_name_hi?.trim() || "";
 
   return (
     <div
@@ -176,10 +188,14 @@ function LoginFormContent() {
               src={
                 branding.has_logo
                   ? `/api/settings/logo?t=${encodeURIComponent(branding.updated_at || "1")}`
-                  : "/images/vjsp-logo.png"
+                  : "/images/vjsp-logo.png?v=2"
               }
               alt={branding.organization_name}
-              className="h-16 w-16 shrink-0 rounded-full object-contain sm:h-24 sm:w-24 lg:h-[116px] lg:w-[116px]"
+              className={`h-16 w-16 shrink-0 sm:h-24 sm:w-24 lg:h-[116px] lg:w-[116px] ${
+                branding.logo_shape === "square"
+                  ? "rounded-xl bg-white/90 object-cover shadow-sm"
+                  : "rounded-full object-contain"
+              }`}
             />
             <div
               className="h-12 w-px shrink-0 bg-gradient-to-b from-transparent via-[#E99A18]/70 to-transparent sm:h-20 lg:h-24"
@@ -193,20 +209,30 @@ function LoginFormContent() {
             />
           </div>
 
-          {/* Hindi Headings */}
+          {/* Organization Headings (Hindi + English) */}
           <div className="mt-2.5 text-center sm:mt-3">
             <h1
               className="text-xl font-bold leading-snug tracking-tight text-[#701414] sm:text-2xl lg:text-[28px]"
-              style={{ fontFamily: "var(--font-devanagari), serif" }}
+              style={{
+                fontFamily: hindiOrgName
+                  ? "var(--font-devanagari), serif"
+                  : "var(--font-cinzel), Georgia, serif",
+              }}
             >
-              वैदिक ज्योतिष संस्थान प्रयागराज
+              {hindiOrgName || branding.organization_name}
             </h1>
-            <p
-              className="mt-0.5 text-xs font-semibold text-[#003D85] sm:text-sm lg:text-[15px]"
-              style={{ fontFamily: "var(--font-devanagari), serif" }}
-            >
-              शोभनाथ ज्योतिष संस्थान कोरांव प्रयागराज उत्तर प्रदेश
-            </p>
+            {isDefaultOrg ? (
+              <p
+                className="mt-0.5 text-xs font-semibold text-[#003D85] sm:text-sm lg:text-[15px]"
+                style={{ fontFamily: "var(--font-devanagari), serif" }}
+              >
+                शोभनाथ ज्योतिष संस्थान कोरांव प्रयागराज उत्तर प्रदेश
+              </p>
+            ) : branding.tagline ? (
+              <p className="mt-0.5 text-xs font-semibold text-[#003D85] sm:text-sm lg:text-[15px]">
+                {branding.tagline}
+              </p>
+            ) : null}
           </div>
 
           {/* Decorative horizontal golden divider with lotus symbol */}
@@ -218,16 +244,22 @@ function LoginFormContent() {
 
           {/* English Organization Heading & Flanked Subtitle */}
           <div className="text-center">
-            <h2
-              className="text-base font-bold tracking-wide text-[#701414] sm:text-xl lg:text-[22px]"
-              style={{ fontFamily: "var(--font-cinzel), Georgia, serif" }}
-            >
-              {branding.organization_name}
-            </h2>
+            {isDefaultOrg || hindiOrgName ? (
+              <h2
+                className="text-base font-bold tracking-wide text-[#701414] sm:text-xl lg:text-[22px]"
+                style={{ fontFamily: "var(--font-cinzel), Georgia, serif" }}
+              >
+                {branding.organization_name}
+              </h2>
+            ) : null}
             <div className="mx-auto mt-1 flex max-w-sm items-center justify-center gap-3">
               <span className="h-px flex-1 bg-gradient-to-r from-transparent to-[#E99A18]/75" aria-hidden="true" />
               <span className="text-xs font-medium tracking-wide text-[#701414]/85 sm:text-[13px]">
-                {mode === "register" ? "Create Account & Generate Your Kundli" : branding.tagline || "Kundli Portal Sign-In"}
+                {mode === "register"
+                  ? "Create Account & Generate Your Kundli"
+                  : isDefaultOrg
+                    ? branding.tagline || "Kundli Portal Sign-In"
+                    : "Kundli Portal Sign-In"}
               </span>
               <span className="h-px flex-1 bg-gradient-to-l from-transparent to-[#E99A18]/75" aria-hidden="true" />
             </div>
@@ -246,11 +278,10 @@ function LoginFormContent() {
                 role="tab"
                 aria-selected={mode === "login"}
                 onClick={() => switchMode("login")}
-                className={`rounded-lg py-2 text-xs font-semibold transition sm:text-sm ${
-                  mode === "login"
-                    ? "bg-[#701414] text-white shadow-sm"
-                    : "text-[#701414]/80 hover:text-[#480D0D]"
-                }`}
+                className={`rounded-lg py-2 text-xs font-semibold transition sm:text-sm ${mode === "login"
+                  ? "bg-[#701414] text-white shadow-sm"
+                  : "text-[#701414]/80 hover:text-[#480D0D]"
+                  }`}
               >
                 Sign In
               </button>
@@ -259,11 +290,10 @@ function LoginFormContent() {
                 role="tab"
                 aria-selected={mode === "register"}
                 onClick={() => switchMode("register")}
-                className={`rounded-lg py-2 text-xs font-semibold transition sm:text-sm ${
-                  mode === "register"
-                    ? "bg-[#701414] text-white shadow-sm"
-                    : "text-[#701414]/80 hover:text-[#480D0D]"
-                }`}
+                className={`rounded-lg py-2 text-xs font-semibold transition sm:text-sm ${mode === "register"
+                  ? "bg-[#701414] text-white shadow-sm"
+                  : "text-[#701414]/80 hover:text-[#480D0D]"
+                  }`}
               >
                 Register
               </button>
