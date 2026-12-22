@@ -9,18 +9,22 @@ import {
   BookmarkPlus,
   Calendar,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Download,
   ExternalLink,
+  Languages,
   MapPin,
   RefreshCw,
   RotateCcw,
   Search,
   Send,
   User,
+  X,
 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { api, ApiError } from "@/lib/api";
+import { filterReportLanguages, getLanguageDisplay, LANGUAGE_BY_CODE } from "@/lib/languages";
 import { sharePdfToWhatsApp } from "@/lib/whatsapp";
 import type {
   BirthLocationInput,
@@ -29,6 +33,7 @@ import type {
   GenerateKundliResponse,
   LocationCandidate,
   OrganizationSettings,
+  ReportLanguage,
   SavedKundliSummary,
   ServerCapabilities,
   UserPublic,
@@ -49,13 +54,61 @@ interface KundliWorkspaceProps {
   orgSettings: OrganizationSettings;
 }
 
-export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
+const HOURS_12 = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, "0"));
+const MINUTES_60 = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, "0"));
+
+function to24HourTime(hour12: string, minute: string, second: string, period: "AM" | "PM"): string | null {
+  if (!hour12 && !minute) return null;
+  if (!hour12 || !minute) return null;
+  let h = Number(hour12);
+  if (period === "AM") {
+    if (h === 12) h = 0;
+  } else {
+    if (h !== 12) h += 12;
+  }
+  return `${String(h).padStart(2, "0")}:${minute}:${second || "00"}`;
+}
+
+function parseManualBirthDate(raw: string): string | null {
+  const cleaned = raw.trim();
+  if (!cleaned) return null;
+  const match = cleaned.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/);
+  if (!match) return null;
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const year = Number(match[3]);
+  if (year < 1800 || year > 2150 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (dt.getUTCFullYear() !== year || dt.getUTCMonth() !== month - 1 || dt.getUTCDate() !== day) {
+    return null;
+  }
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function formatIsoToDisplayDate(iso: string): string {
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return "";
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+export function KundliWorkspace({ user, orgSettings }: KundliWorkspaceProps) {
   // Birth form inputs (never cached in browser storage)
   const [personName, setPersonName] = useState("");
   const [gender, setGender] = useState<GenderOption>("male");
+  const [reportLanguage, setReportLanguage] = useState<ReportLanguage | null>(null);
+  const [languageQuery, setLanguageQuery] = useState("");
+  const [languageDropdownOpen, setLanguageDropdownOpen] = useState(false);
+  const languageBoxRef = useRef<HTMLDivElement | null>(null);
   const [birthDate, setBirthDate] = useState("");
+  const [birthDateText, setBirthDateText] = useState("");
+  const datePickerRef = useRef<HTMLInputElement | null>(null);
   const [birthTimeStatus, setBirthTimeStatus] = useState<BirthTimeStatus>("exact");
-  const [birthTime, setBirthTime] = useState("");
+  const [birthHour12, setBirthHour12] = useState("");
+  const [birthMinute, setBirthMinute] = useState("");
+  const [birthSecond, setBirthSecond] = useState("00");
+  const [birthPeriod, setBirthPeriod] = useState<"AM" | "PM">("AM");
   const [placeQuery, setPlaceQuery] = useState("");
   const [placeCandidates, setPlaceCandidates] = useState<LocationCandidate[]>([]);
   const [placeWarnings, setPlaceWarnings] = useState<string[]>([]);
@@ -104,6 +157,17 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
   useEffect(() => {
     api.getCapabilities().then(setCapabilities).catch(() => { });
     loadRecent();
+  }, []);
+
+  useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (languageBoxRef.current && !languageBoxRef.current.contains(e.target as Node)) {
+        setLanguageDropdownOpen(false);
+        setLanguageQuery("");
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
   }, []);
 
   // Debounced typeahead search when typing in "Start typing a city"
@@ -175,17 +239,33 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
       setFormError("Full name is required (at least 2 characters).");
       return;
     }
-    if (!birthDate) {
+    const resolvedBirthDate = parseManualBirthDate(birthDateText) || birthDate;
+    if (!birthDateText.trim() && !birthDate) {
       setFormError("Birth date is required.");
       return;
     }
+    if (!resolvedBirthDate) {
+      setFormError("Please enter a valid birth date in DD/MM/YYYY format (year 1800–2150).");
+      return;
+    }
 
+    if ((birthHour12 && !birthMinute) || (!birthHour12 && birthMinute)) {
+      setFormError("Please select both hour and minute for birth time, or leave both blank if unknown.");
+      return;
+    }
+
+    const formatted24Time = to24HourTime(birthHour12, birthMinute, birthSecond, birthPeriod);
     // Treat blank birth time as unknown automatically if user didn't enter a time
     const effectiveStatus: BirthTimeStatus =
-      birthTimeStatus === "unknown" || !birthTime.trim() ? "unknown" : birthTimeStatus;
+      birthTimeStatus === "unknown" || !formatted24Time ? "unknown" : birthTimeStatus;
 
     if (!hasSelectedLocation || !selectedLocation.city.trim() || !selectedLocation.country.trim() || !selectedLocation.timezone.trim()) {
       setFormError("Please search and select a valid birthplace (with coordinates and time zone).");
+      return;
+    }
+
+    if (!reportLanguage) {
+      setFormError("Please select a report language (Hindi or English).");
       return;
     }
 
@@ -199,8 +279,9 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
       const res = await api.generateKundli({
         person_name: personName.trim(),
         gender,
-        birth_date: birthDate,
-        birth_time: effectiveStatus === "unknown" ? null : birthTime,
+        language: reportLanguage,
+        birth_date: resolvedBirthDate,
+        birth_time: effectiveStatus === "unknown" ? null : formatted24Time,
         birth_time_status: effectiveStatus,
         location: {
           ...selectedLocation,
@@ -233,9 +314,16 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
     }
     setPersonName("");
     setGender("male");
+    setReportLanguage(null);
+    setLanguageQuery("");
+    setLanguageDropdownOpen(false);
     setBirthDate("");
+    setBirthDateText("");
     setBirthTimeStatus("exact");
-    setBirthTime("");
+    setBirthHour12("");
+    setBirthMinute("");
+    setBirthSecond("00");
+    setBirthPeriod("AM");
     setPlaceQuery("");
     setPlaceCandidates([]);
     setPlaceWarnings([]);
@@ -325,15 +413,23 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
 
   return (
     <div className="space-y-2">
-      {/* Main New Kundli Horizontal Card (matches reference design) */}
-      <section className="rounded-2xl border border-amber-200/80 bg-white p-4 shadow-sm sm:px-6 sm:py-4">
+      {/* Main New Kundli Horizontal Glass Card */}
+      <section className="rounded-2xl border-[1.5px] border-amber-500/85 bg-white/65 p-4 shadow-[0_14px_38px_rgba(112,20,20,0.09)] ring-1 ring-inset ring-white/75 backdrop-blur-xl sm:px-6 sm:py-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={orgSettings.has_logo ? "/api/settings/logo" : "/images/vjsp-logo.png"}
+              src={
+                orgSettings.has_logo
+                  ? `/api/settings/logo?t=${encodeURIComponent(orgSettings.updated_at || "1")}`
+                  : "/images/vjsp-logo.png?v=2"
+              }
               alt={orgSettings.organization_name}
-              className="h-10 w-10 shrink-0 rounded-full object-contain drop-shadow-xs"
+              className={`h-10 w-10 shrink-0 drop-shadow-sm ${
+                orgSettings.logo_shape === "square"
+                  ? "rounded-lg object-cover"
+                  : "rounded-full object-contain"
+              }`}
             />
             <div>
               <h1 className="text-lg font-bold tracking-tight text-stone-900 sm:text-xl">New Kundli</h1>
@@ -354,7 +450,7 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
             </button>
             <Link
               href="/saved"
-              className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-white px-4 py-1.5 text-sm font-medium text-stone-800 hover:bg-amber-50"
+              className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/80 bg-white/75 px-4 py-1.5 text-sm font-medium text-stone-800 backdrop-blur-sm hover:bg-amber-50/90"
             >
               Saved Kundli ({totalSaved}) <ArrowRight className="h-3.5 w-3.5" />
             </Link>
@@ -416,17 +512,73 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
 
             <div>
               <label htmlFor="birth_date" className="block text-sm font-medium text-stone-700">
-                Birth date
+                Birth date <span className="text-xs font-normal text-stone-400">DD/MM/YYYY or calendar</span>
               </label>
-              <div className="relative mt-1.5">
-                <Calendar className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-amber-700/70" />
+              <div className="relative mt-1.5 flex items-center rounded-xl border border-stone-200 bg-white focus-within:border-amber-400 focus-within:ring-2 focus-within:ring-amber-200">
+                <Calendar className="pointer-events-none ml-3.5 h-4 w-4 shrink-0 text-amber-700/70" />
                 <input
                   id="birth_date"
-                  type="date"
-                  value={birthDate}
-                  onChange={(e) => setBirthDate(e.target.value)}
-                  className="w-full rounded-xl border border-stone-200 bg-white py-2.5 pl-10 pr-4 text-sm text-stone-900 focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200"
+                  type="text"
+                  inputMode="numeric"
+                  value={birthDateText}
+                  onChange={(e) => {
+                    const prevLen = birthDateText.length;
+                    let val = e.target.value.replace(/[^\d\/.\-]/g, "");
+                    // Gentle auto-slash when typing digits forward
+                    if (val.length > prevLen) {
+                      const digitsOnly = val.replace(/\D/g, "").slice(0, 8);
+                      if (digitsOnly.length >= 5 && !val.includes("/") && !val.includes("-")) {
+                        val = `${digitsOnly.slice(0, 2)}/${digitsOnly.slice(2, 4)}/${digitsOnly.slice(4)}`;
+                      } else if (digitsOnly.length === 2 && val.length === 2) {
+                        val = `${digitsOnly}/`;
+                      } else if (digitsOnly.length === 4 && val.length === 5 && val[2] === "/") {
+                        val = `${digitsOnly.slice(0, 2)}/${digitsOnly.slice(2, 4)}/`;
+                      }
+                    }
+                    setBirthDateText(val);
+                    const parsed = parseManualBirthDate(val);
+                    setBirthDate(parsed || "");
+                  }}
+                  placeholder="DD/MM/YYYY"
+                  maxLength={10}
+                  className="w-full bg-transparent py-2.5 pl-2.5 pr-2 text-sm text-stone-900 placeholder:text-stone-400 focus:outline-none"
                 />
+                <div className="relative mr-1.5 flex shrink-0 items-center">
+                  <button
+                    type="button"
+                    aria-label="Open calendar date picker"
+                    onClick={() => {
+                      const el = datePickerRef.current as (HTMLInputElement & { showPicker?: () => void }) | null;
+                      if (el?.showPicker) {
+                        try {
+                          el.showPicker();
+                        } catch {
+                          el.focus();
+                        }
+                      } else {
+                        el?.focus();
+                      }
+                    }}
+                    className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-amber-50"
+                  >
+                    <Calendar className="h-3.5 w-3.5 text-amber-800" />
+                  </button>
+                  <input
+                    ref={datePickerRef}
+                    type="date"
+                    aria-label="Calendar date picker"
+                    min="1800-01-01"
+                    max="2150-12-31"
+                    value={birthDate}
+                    onChange={(e) => {
+                      const iso = e.target.value;
+                      setBirthDate(iso);
+                      setBirthDateText(formatIsoToDisplayDate(iso));
+                    }}
+                    tabIndex={-1}
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  />
+                </div>
               </div>
             </div>
           </div>
@@ -444,7 +596,11 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
                   onChange={(e) => {
                     const next = e.target.value as BirthTimeStatus;
                     setBirthTimeStatus(next);
-                    if (next === "unknown") setBirthTime("");
+                    if (next === "unknown") {
+                      setBirthHour12("");
+                      setBirthMinute("");
+                      setBirthSecond("00");
+                    }
                   }}
                   className="rounded-lg border border-stone-200 bg-stone-50 px-2 py-0.5 text-xs text-stone-700"
                 >
@@ -453,25 +609,86 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
                   <option value="unknown">Unknown</option>
                 </select>
               </div>
-              <div className="relative mt-1.5">
-                <Clock className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-amber-700/70" />
-                <input
+              <div className="mt-1.5 flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-1.5 focus-within:border-amber-400 focus-within:ring-2 focus-within:ring-amber-200">
+                <Clock className="h-4 w-4 shrink-0 text-amber-700/70" />
+                <select
                   id="birth_time"
-                  type="time"
-                  step="1"
+                  aria-label="Birth hour (12-hour)"
                   disabled={birthTimeStatus === "unknown"}
-                  value={birthTime}
+                  value={birthHour12}
                   onChange={(e) => {
-                    setBirthTime(e.target.value);
+                    setBirthHour12(e.target.value);
                     if (birthTimeStatus === "unknown") setBirthTimeStatus("exact");
                   }}
-                  className="w-full rounded-xl border border-stone-200 bg-white py-2.5 pl-10 pr-4 text-sm text-stone-900 disabled:bg-stone-50 disabled:text-stone-400 focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200"
-                />
+                  className="bg-transparent py-1 text-sm text-stone-900 focus:outline-none disabled:text-stone-400"
+                >
+                  <option value="">HH</option>
+                  {HOURS_12.map((h) => (
+                    <option key={h} value={h}>
+                      {h}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-stone-400">:</span>
+                <select
+                  aria-label="Birth minute"
+                  disabled={birthTimeStatus === "unknown"}
+                  value={birthMinute}
+                  onChange={(e) => {
+                    setBirthMinute(e.target.value);
+                    if (birthTimeStatus === "unknown") setBirthTimeStatus("exact");
+                  }}
+                  className="bg-transparent py-1 text-sm text-stone-900 focus:outline-none disabled:text-stone-400"
+                >
+                  <option value="">MM</option>
+                  {MINUTES_60.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-stone-400">:</span>
+                <select
+                  aria-label="Birth second"
+                  disabled={birthTimeStatus === "unknown"}
+                  value={birthSecond}
+                  onChange={(e) => setBirthSecond(e.target.value)}
+                  className="bg-transparent py-1 text-sm text-stone-600 focus:outline-none disabled:text-stone-400"
+                >
+                  {MINUTES_60.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+                <div className="ml-auto inline-flex rounded-lg border border-stone-200 bg-stone-50 p-0.5">
+                  <button
+                    type="button"
+                    disabled={birthTimeStatus === "unknown"}
+                    onClick={() => setBirthPeriod("AM")}
+                    className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                      birthPeriod === "AM"
+                        ? "bg-amber-200 text-stone-950 shadow-2xs"
+                        : "text-stone-600 hover:text-stone-900"
+                    } disabled:opacity-50`}
+                  >
+                    AM
+                  </button>
+                  <button
+                    type="button"
+                    disabled={birthTimeStatus === "unknown"}
+                    onClick={() => setBirthPeriod("PM")}
+                    className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                      birthPeriod === "PM"
+                        ? "bg-amber-200 text-stone-950 shadow-2xs"
+                        : "text-stone-600 hover:text-stone-900"
+                    } disabled:opacity-50`}
+                  >
+                    PM
+                  </button>
+                </div>
               </div>
-              <p className="mt-1.5 text-xs text-stone-500">
-                Exact birth time fixes the Lagna - it sharpens every placement in your chart.
-              </p>
-              {(birthTimeStatus === "unknown" || (birthTimeStatus === "approximate") || (!birthTime && birthDate)) && (
+              {(birthTimeStatus === "unknown" || birthTimeStatus === "approximate" || (!(birthHour12 && birthMinute) && birthDate)) && (
                 <p className="mt-1 flex items-center gap-1 text-xs text-amber-800">
                   <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                   {birthTimeStatus === "approximate"
@@ -482,23 +699,9 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
             </div>
 
             <div className="relative">
-              <div className="flex items-center justify-between gap-2">
-                <label htmlFor="place_search" className="text-sm font-medium text-stone-700">
-                  Birth place
-                </label>
-                {!hasSelectedLocation && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHasSelectedLocation(true);
-                      setEditingLocationManually(true);
-                    }}
-                    className="text-xs font-medium text-amber-800 hover:underline"
-                  >
-                    Enter manually
-                  </button>
-                )}
-              </div>
+              <label htmlFor="place_search" className="block text-sm font-medium text-stone-700">
+                Birth place
+              </label>
               <div className="mt-1.5 flex gap-2">
                 <div className="relative flex-1">
                   <MapPin className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-amber-700/70" />
@@ -553,90 +756,151 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
                 </ul>
               )}
 
-              {hasSelectedLocation && (
-                <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50/50 px-3 py-2 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium text-stone-800">
-                      {[selectedLocation.city, selectedLocation.state, selectedLocation.country]
-                        .filter(Boolean)
-                        .join(", ")}{" "}
-                      • {selectedLocation.latitude}°, {selectedLocation.longitude}° ({selectedLocation.timezone})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setEditingLocationManually((v) => !v)}
-                      className="shrink-0 font-semibold text-terracotta hover:underline"
-                    >
-                      {editingLocationManually ? "Done" : "Correct place"}
-                    </button>
-                  </div>
-
-                  {editingLocationManually && (
-                    <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-amber-200/70 pt-2.5">
-                      <input
-                        type="text"
-                        value={selectedLocation.city}
-                        onChange={(e) => setSelectedLocation({ ...selectedLocation, city: e.target.value })}
-                        placeholder="City"
-                        className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
-                      />
-                      <input
-                        type="text"
-                        value={selectedLocation.state}
-                        onChange={(e) => setSelectedLocation({ ...selectedLocation, state: e.target.value })}
-                        placeholder="State"
-                        className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
-                      />
-                      <input
-                        type="text"
-                        value={selectedLocation.country}
-                        onChange={(e) => setSelectedLocation({ ...selectedLocation, country: e.target.value })}
-                        placeholder="Country"
-                        className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
-                      />
-                      <input
-                        type="text"
-                        value={selectedLocation.timezone}
-                        onChange={(e) => setSelectedLocation({ ...selectedLocation, timezone: e.target.value })}
-                        placeholder="IANA Time Zone (e.g. Asia/Kolkata)"
-                        className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
-                      />
-                      <input
-                        type="number"
-                        step="0.0001"
-                        value={selectedLocation.latitude}
-                        onChange={(e) =>
-                          setSelectedLocation({ ...selectedLocation, latitude: Number(e.target.value) })
-                        }
-                        placeholder="Latitude"
-                        className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
-                      />
-                      <input
-                        type="number"
-                        step="0.0001"
-                        value={selectedLocation.longitude}
-                        onChange={(e) =>
-                          setSelectedLocation({ ...selectedLocation, longitude: Number(e.target.value) })
-                        }
-                        placeholder="Longitude"
-                        className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
-                      />
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
           </div>
 
-          {/* Full-width Gold Primary CTA */}
-          <button
-            type="submit"
-            disabled={generating}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#E7C648] px-6 py-3 text-sm font-semibold text-stone-950 shadow-xs transition hover:bg-[#DBB62C] disabled:opacity-60"
-          >
-            {generating ? "Calculating & Rendering PDF..." : "Generate Kundli"}
-            <ArrowRight className="h-4 w-4" />
-          </button>
+          {/* Row 4: Searchable Report Language dropdown — selecting one reveals Generate CTA */}
+          <div ref={languageBoxRef} className="relative">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="language_search" className="text-sm font-medium text-stone-700">
+                Report Language
+              </label>
+              <span className="text-xs text-stone-500">
+                {reportLanguage
+                  ? `Selected: ${getLanguageDisplay(reportLanguage)}`
+                  : "Type or pick a language to generate Kundli"}
+              </span>
+            </div>
+            <div className="relative mt-1.5">
+              <Languages className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-amber-700/70" />
+              <input
+                id="language_search"
+                type="text"
+                role="combobox"
+                aria-expanded={languageDropdownOpen}
+                aria-controls="language_listbox"
+                autoComplete="off"
+                value={
+                  languageDropdownOpen
+                    ? languageQuery
+                    : reportLanguage
+                      ? getLanguageDisplay(reportLanguage)
+                      : languageQuery
+                }
+                onFocus={() => {
+                  setLanguageQuery("");
+                  setLanguageDropdownOpen(true);
+                }}
+                onChange={(e) => {
+                  setLanguageQuery(e.target.value);
+                  setLanguageDropdownOpen(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    setLanguageDropdownOpen(false);
+                    setLanguageQuery("");
+                  } else if (e.key === "Enter") {
+                    e.preventDefault();
+                    const matches = filterReportLanguages(languageQuery);
+                    if (matches.length >= 1) {
+                      setReportLanguage(matches[0].code);
+                      setLanguageQuery("");
+                      setLanguageDropdownOpen(false);
+                      setFormError(null);
+                    }
+                  }
+                }}
+                placeholder="Type or select language (e.g. Hindi, Marathi, Gujarati, Tamil, English)..."
+                className="w-full rounded-xl border border-stone-200 bg-white/85 py-2.5 pl-10 pr-16 text-sm text-stone-900 placeholder:text-stone-400 focus:border-amber-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-200"
+              />
+              <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
+                {(languageQuery || reportLanguage) && (
+                  <button
+                    type="button"
+                    aria-label="Clear selected language"
+                    onClick={() => {
+                      setLanguageQuery("");
+                      setReportLanguage(null);
+                      setLanguageDropdownOpen(false);
+                    }}
+                    className="rounded-md p-1 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="Toggle language dropdown"
+                  onClick={() => {
+                    setLanguageQuery("");
+                    setLanguageDropdownOpen((prev) => !prev);
+                  }}
+                  className="rounded-md p-1 text-stone-500 hover:bg-amber-50 hover:text-stone-800"
+                >
+                  <ChevronDown className={`h-4 w-4 transition-transform ${languageDropdownOpen ? "rotate-180" : ""}`} />
+                </button>
+              </div>
+            </div>
+
+            {languageDropdownOpen && (
+              <ul
+                id="language_listbox"
+                role="listbox"
+                className="absolute z-20 mt-1.5 max-h-56 w-full divide-y divide-stone-100 overflow-y-auto rounded-xl border border-amber-500/50 bg-white/95 shadow-lg backdrop-blur-md"
+              >
+                {filterReportLanguages(languageQuery).map((lang) => {
+                  const active = reportLanguage === lang.code;
+                  return (
+                    <li key={lang.code} role="option" aria-selected={active}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReportLanguage(lang.code);
+                          setLanguageQuery("");
+                          setLanguageDropdownOpen(false);
+                          setFormError(null);
+                        }}
+                        className={`flex w-full items-center justify-between px-3.5 py-2 text-left text-xs transition ${
+                          active
+                            ? "bg-amber-100/90 font-semibold text-stone-950"
+                            : "text-stone-700 hover:bg-amber-50/80"
+                        }`}
+                      >
+                        <span className="font-medium text-stone-900">
+                          {lang.nativeName}
+                          {lang.code !== "en" && <span className="ml-1.5 text-stone-500">({lang.name})</span>}
+                        </span>
+                        {active && <span className="text-[11px] font-semibold text-amber-800">Selected</span>}
+                      </button>
+                    </li>
+                  );
+                })}
+                {filterReportLanguages(languageQuery).length === 0 && (
+                  <li className="px-3.5 py-2.5 text-xs text-stone-500">
+                    No matching language found for &ldquo;{languageQuery}&rdquo;. Try Hindi, English, Marathi, Gujarati, Bengali, Tamil, Telugu, Kannada, Malayalam, Punjabi, Odia, or Sanskrit.
+                  </li>
+                )}
+              </ul>
+            )}
+          </div>
+
+          {/* Full-width Gold Primary CTA — visible only after choosing a language */}
+          {reportLanguage ? (
+            <button
+              type="submit"
+              disabled={generating}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#E7C648] px-6 py-3 text-sm font-semibold text-stone-950 shadow-xs transition hover:bg-[#DBB62C] disabled:opacity-60"
+            >
+              {generating
+                ? "Calculating & Rendering PDF..."
+                : `Generate Kundli (${getLanguageDisplay(reportLanguage)})`}
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          ) : (
+            <p className="rounded-xl border border-dashed border-amber-500/75 bg-amber-50/55 px-4 py-2.5 text-center text-xs font-medium text-amber-950 backdrop-blur-xs">
+              Please type or select a report language above to view the Generate Kundli option.
+            </p>
+          )}
         </form>
       </section>
 
@@ -657,9 +921,11 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
               </span>
             )}
           </div>
-          <Link href="/settings" className="inline-flex items-center gap-1 text-[11px] font-semibold text-terracotta hover:underline">
-            Configure Settings <ArrowRight className="h-3 w-3" />
-          </Link>
+          {user.role !== "user" && (
+            <Link href="/settings" className="inline-flex items-center gap-1 text-[11px] font-semibold text-terracotta hover:underline">
+              Configure Settings <ArrowRight className="h-3 w-3" />
+            </Link>
+          )}
         </div>
 
         <dl className="mt-1.5 grid grid-cols-2 gap-2.5 text-xs md:grid-cols-4">
@@ -689,7 +955,7 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
           </div>
         </dl>
 
-        {(!orgSettings.calculation_conventions.reviewer_confirmed || !orgSettings.has_logo) && (
+        {user.role !== "user" && (!orgSettings.calculation_conventions.reviewer_confirmed || !orgSettings.has_logo) && (
           <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
             <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-700" />
             <span>
@@ -709,9 +975,14 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-bold text-stone-900">
-                Kundli Preview — {generated.person_name}
-              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg font-bold text-stone-900">
+                  Kundli Preview — {generated.person_name}
+                </h2>
+                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
+                  {getLanguageDisplay(generated.language)}
+                </span>
+              </div>
               <p className="text-xs text-stone-500">
                 Review the PDF before saving or sharing.
               </p>
@@ -864,7 +1135,12 @@ export function KundliWorkspace({ orgSettings }: KundliWorkspaceProps) {
             {recent.map((item) => (
               <div key={item.id} className="flex flex-col justify-between rounded-xl border border-stone-100 bg-parchment p-3.5">
                 <div>
-                  <p className="truncate text-sm font-semibold text-stone-900">{item.saved_name}</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="truncate text-sm font-semibold text-stone-900">{item.saved_name}</p>
+                    <span className="shrink-0 rounded-full bg-stone-200/80 px-2 py-0.5 text-[10px] font-semibold text-stone-700">
+                      {(item.language && LANGUAGE_BY_CODE[item.language]?.shortLabel) || "EN"}
+                    </span>
+                  </div>
                   <p className="truncate text-xs text-stone-500">
                     {item.person_name} • {item.birth_date}
                   </p>

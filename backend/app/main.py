@@ -9,7 +9,7 @@ from pymongo.errors import PyMongoError, ServerSelectionTimeoutError
 
 from app.config import get_settings
 from app.db import close_db, connect_db
-from app.routers import auth, kundlis, locations, settings
+from app.routers import admin, auth, kundlis, locations, settings
 
 logging.basicConfig(
     level=logging.INFO,
@@ -46,6 +46,7 @@ def create_app() -> FastAPI:
     )
 
     app.include_router(auth.router)
+    app.include_router(admin.router)
     app.include_router(locations.router)
     app.include_router(kundlis.router)
     app.include_router(settings.router)

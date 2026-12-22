@@ -3,8 +3,13 @@ export interface UserPublic {
   username: string;
   email: string;
   full_name: string;
-  role: "admin" | "staff";
+  role: "admin" | "staff" | "user";
   is_active: boolean;
+  account_type?: AccountType;
+  mobile?: string;
+  address?: string;
+  organization_name?: string;
+  head_name?: string;
   last_login_at?: string | null;
   created_at: string;
 }
@@ -15,13 +20,18 @@ export interface AuthSessionResponse {
   session_timeout_minutes: number;
 }
 
+export type LogoShape = "circle" | "square";
+
 export interface PublicBranding {
   organization_name: string;
+  organization_name_hi?: string;
   tagline: string;
   primary_color: string;
   secondary_color: string;
   accent_color: string;
   has_logo: boolean;
+  logo_shape?: LogoShape;
+  updated_at?: string | null;
 }
 
 export interface CalculationConventions {
@@ -43,11 +53,24 @@ export interface CalculationConventions {
   confirmed_at?: string | null;
 }
 
+export type BrandingScope = "site_and_pdf" | "pdf_only";
+
 export interface OrganizationSettings extends PublicBranding {
   address: string;
   phone: string;
   email: string;
   website: string;
+  logo_shape: LogoShape;
+  branding_scope: BrandingScope;
+  pdf_organization_name: string;
+  pdf_organization_name_hi: string;
+  pdf_tagline: string;
+  pdf_address: string;
+  pdf_phone: string;
+  pdf_email: string;
+  pdf_has_logo: boolean;
+  pdf_logo_shape: LogoShape;
+  pdf_logo_cleared: boolean;
   ai_explanations_enabled: boolean;
   calculation_conventions: CalculationConventions;
   updated_at?: string | null;
@@ -88,6 +111,19 @@ export interface BirthLocationInput {
 
 export type BirthTimeStatus = "exact" | "approximate" | "unknown";
 export type GenderOption = "male" | "female" | "other";
+export type ReportLanguage =
+  | "en"
+  | "hi"
+  | "mr"
+  | "gu"
+  | "bn"
+  | "ta"
+  | "te"
+  | "kn"
+  | "ml"
+  | "pa"
+  | "or"
+  | "sa";
 
 export interface PlanetPosition {
   name: string;
@@ -149,6 +185,7 @@ export interface GenerateKundliResponse {
   suggested_filename: string;
   person_name: string;
   gender?: GenderOption | null;
+  language?: ReportLanguage;
   birth_date: string;
   birth_time: string | null;
   birth_time_status: BirthTimeStatus;
@@ -167,6 +204,7 @@ export interface SavedKundliSummary {
   filename: string;
   person_name: string;
   gender?: GenderOption | null;
+  language?: ReportLanguage;
   birth_date: string;
   birth_time: string | null;
   birth_time_status: BirthTimeStatus;
@@ -184,4 +222,77 @@ export interface SavedKundliSummary {
 export interface SavedKundliListResponse {
   items: SavedKundliSummary[];
   total: number;
+}
+
+export type AccountType = "personal" | "business";
+export type PlanSlug = "free" | "personal" | "business";
+export type MembershipStatus = "free" | "personal" | "business" | "expired";
+export type MembershipDurationType = "monthly" | "yearly" | "custom";
+export type CouponType = "free_access" | "percent_discount" | "flat_discount";
+export type CouponTargetPlan = "personal" | "business" | "any";
+export type CouponStatus = "active" | "disabled" | "expired";
+
+export interface AdminOverview {
+  total_users: number;
+  business_users: number;
+  premium_users: number;
+  free_users: number;
+  expired_users: number;
+  average_rating: number;
+  rating_count: number;
+  new_users_last_7_days: number;
+  last_updated_at: string;
+}
+
+export interface AdminUserItem {
+  id: string;
+  full_name: string;
+  username: string;
+  email: string;
+  mobile: string;
+  role: "admin" | "staff" | "user";
+  account_type: AccountType;
+  plan: PlanSlug;
+  membership_status: MembershipStatus;
+  membership_expires_at: string | null;
+  created_at: string;
+}
+
+export interface AdminUserListResponse {
+  items: AdminUserItem[];
+  total: number;
+  page: number;
+  limit: number;
+  total_pages: number;
+}
+
+export interface PlanItem {
+  id: string;
+  slug: PlanSlug;
+  name: string;
+  monthly_price: number;
+  yearly_price: number;
+  free_kundli_limit: number;
+  per_kundli_price: number;
+  kundlis_per_day: number;
+  kundlis_per_month: number;
+  kundlis_per_year: number;
+  updated_at?: string | null;
+}
+
+export interface CouponItem {
+  id: string;
+  code: string;
+  coupon_type: CouponType;
+  target_plan: CouponTargetPlan;
+  free_access_days: number | null;
+  discount_value: number | null;
+  max_redemptions: number | null;
+  redemption_count: number;
+  expires_at: string;
+  note: string;
+  is_active: boolean;
+  status: CouponStatus;
+  created_at: string;
+  updated_at: string;
 }

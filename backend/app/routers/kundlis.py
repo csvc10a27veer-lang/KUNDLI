@@ -14,6 +14,7 @@ from app.deps import (
     _gridfs_dep,
     get_current_user,
     load_org_settings_and_logo,
+    settings_doc_id_for_user,
 )
 from app.models.auth import UserPublic
 from app.models.kundli import (
@@ -31,7 +32,7 @@ from app.models.kundli import (
     WhatsAppSendRequest,
 )
 from app.services.auth_service import generate_id, sanitize_kundli_name
-from app.services.ephemeris_service import calculate_kundli
+from app.services.ephemeris_service import build_full_report_data, calculate_kundli
 from app.services.pdf_service import generate_kundli_pdf
 from app.services.storage_service import delete_file, download_bytes, upload_bytes
 from app.services.whatsapp_service import (
@@ -42,6 +43,15 @@ from app.services.whatsapp_service import (
 router = APIRouter(prefix="/api/kundlis", tags=["kundlis"])
 
 
+def _ensure_kundli_access(doc: dict, user: UserPublic) -> None:
+    """Restrict self-registered users to their own saved Kundlis; allow staff/admin across org records."""
+    if user.role == "user" and doc.get("created_by", {}).get("user_id") != user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to access this Kundli record.",
+        )
+
+
 def _doc_to_summary(doc: dict) -> SavedKundliSummary:
     return SavedKundliSummary(
         id=str(doc["_id"]),
@@ -49,6 +59,7 @@ def _doc_to_summary(doc: dict) -> SavedKundliSummary:
         filename=doc["filename"],
         person_name=doc["person_name"],
         gender=doc.get("gender"),
+        language=doc.get("language", "en"),
         birth_date=date.fromisoformat(doc["birth_date"]),
         birth_time=doc.get("birth_time"),
         birth_time_status=doc["birth_time_status"],
@@ -80,7 +91,12 @@ async def generate_kundli(
 ):
     """Validate birth details, run deterministic Vedic calculation, and render a temporary preview PDF."""
     await _cleanup_expired_temp_pdfs(db, bucket)
-    org_settings, logo_bytes = await load_org_settings_and_logo(db, bucket)
+    org_settings, logo_bytes = await load_org_settings_and_logo(
+        db,
+        bucket,
+        for_pdf=True,
+        doc_id=settings_doc_id_for_user(user),
+    )
 
     try:
         calc_meta, chart_data, warnings = calculate_kundli(
@@ -90,6 +106,15 @@ async def generate_kundli(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except NotImplementedError as exc:
         raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail=str(exc)) from exc
+
+    full_report = build_full_report_data(
+        payload.birth_date,
+        payload.location,
+        calc_meta,
+        chart_data,
+        org_settings.calculation_conventions,
+        settings,
+    )
 
     pdf_bytes = generate_kundli_pdf(
         person_name=payload.person_name,
@@ -104,6 +129,8 @@ async def generate_kundli(
         org_settings=org_settings,
         logo_bytes=logo_bytes,
         gender=payload.gender,
+        language=payload.language,
+        full_report=full_report,
     )
 
     suggested_name, suggested_filename = sanitize_kundli_name(payload.person_name)
@@ -124,6 +151,7 @@ async def generate_kundli(
             "user_id": user.id,
             "person_name": payload.person_name,
             "gender": payload.gender,
+            "language": payload.language,
             "birth_date": payload.birth_date.isoformat(),
             "birth_time": payload.birth_time,
             "birth_time_status": payload.birth_time_status,
@@ -144,6 +172,7 @@ async def generate_kundli(
         suggested_filename=suggested_filename,
         person_name=payload.person_name,
         gender=payload.gender,
+        language=payload.language,
         birth_date=payload.birth_date,
         birth_time=payload.birth_time,
         birth_time_status=payload.birth_time_status,
@@ -247,6 +276,7 @@ async def save_kundli(
         "filename": filename,
         "person_name": temp_doc["person_name"],
         "gender": temp_doc.get("gender"),
+        "language": temp_doc.get("language", "en"),
         "birth_date": temp_doc["birth_date"],
         "birth_time": temp_doc.get("birth_time"),
         "birth_time_status": temp_doc["birth_time_status"],
@@ -281,22 +311,34 @@ async def list_saved_kundlis(
     sort_order: str = Query(default="desc", pattern=r"^(asc|desc)$"),
     limit: int = Query(default=50, ge=1, le=200),
     skip: int = Query(default=0, ge=0),
-    _: UserPublic = Depends(get_current_user),
+    user: UserPublic = Depends(get_current_user),
     db: AsyncDatabase = Depends(_db_dep),
 ):
-    """Search and sort saved Kundlis."""
-    filt: dict = {}
+    """Search and sort saved Kundlis (scoped to own records for registered users)."""
+    clauses: list[dict] = []
+    if user.role == "user":
+        clauses.append({"created_by.user_id": user.id})
+
     cleaned_q = q.strip()
     if cleaned_q:
         escaped = re.escape(cleaned_q)
-        filt = {
-            "$or": [
-                {"saved_name": {"$regex": escaped, "$options": "i"}},
-                {"person_name": {"$regex": escaped, "$options": "i"}},
-                {"reference_number": {"$regex": escaped, "$options": "i"}},
-                {"created_by.full_name": {"$regex": escaped, "$options": "i"}},
-            ]
-        }
+        clauses.append(
+            {
+                "$or": [
+                    {"saved_name": {"$regex": escaped, "$options": "i"}},
+                    {"person_name": {"$regex": escaped, "$options": "i"}},
+                    {"reference_number": {"$regex": escaped, "$options": "i"}},
+                    {"created_by.full_name": {"$regex": escaped, "$options": "i"}},
+                ]
+            }
+        )
+
+    if len(clauses) == 0:
+        filt: dict = {}
+    elif len(clauses) == 1:
+        filt = clauses[0]
+    else:
+        filt = {"$and": clauses}
 
     direction = ASCENDING if sort_order == "asc" else DESCENDING
     total = await db["kundlis"].count_documents(filt)
@@ -316,7 +358,7 @@ async def get_saved_kundli(
     kundli_id: str,
     format: str = Query(default="json", pattern=r"^(json|pdf)$"),
     download: bool = Query(default=False),
-    _: UserPublic = Depends(get_current_user),
+    user: UserPublic = Depends(get_current_user),
     db: AsyncDatabase = Depends(_db_dep),
     bucket: AsyncGridFSBucket = Depends(_gridfs_dep),
 ):
@@ -329,6 +371,7 @@ async def get_saved_kundli(
     doc = await db["kundlis"].find_one({"_id": oid})
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Saved Kundli not found.")
+    _ensure_kundli_access(doc, user)
 
     if format == "pdf":
         pdf_bytes = await download_bytes(bucket, doc["pdf_file_id"])
@@ -355,7 +398,7 @@ async def get_saved_kundli(
 async def stream_saved_kundli_pdf(
     kundli_id: str,
     download: bool = Query(default=False),
-    _: UserPublic = Depends(get_current_user),
+    user: UserPublic = Depends(get_current_user),
     db: AsyncDatabase = Depends(_db_dep),
     bucket: AsyncGridFSBucket = Depends(_gridfs_dep),
 ):
@@ -364,7 +407,7 @@ async def stream_saved_kundli_pdf(
         kundli_id=kundli_id,
         format="pdf",
         download=download,
-        _=_,
+        user=user,
         db=db,
         bucket=bucket,
     )
@@ -374,7 +417,7 @@ async def stream_saved_kundli_pdf(
 async def rename_saved_kundli(
     kundli_id: str,
     payload: RenameKundliRequest,
-    _: UserPublic = Depends(get_current_user),
+    user: UserPublic = Depends(get_current_user),
     db: AsyncDatabase = Depends(_db_dep),
 ):
     """Rename a saved Kundli and update its sanitized download filename consistently."""
@@ -382,6 +425,11 @@ async def rename_saved_kundli(
         oid = ObjectId(kundli_id)
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Saved Kundli not found.") from exc
+
+    existing = await db["kundlis"].find_one({"_id": oid})
+    if not existing:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Saved Kundli not found.")
+    _ensure_kundli_access(existing, user)
 
     try:
         saved_name, filename = sanitize_kundli_name(payload.saved_name)
@@ -403,7 +451,7 @@ async def rename_saved_kundli(
 @router.delete("/{kundli_id}")
 async def delete_saved_kundli(
     kundli_id: str,
-    _: UserPublic = Depends(get_current_user),
+    user: UserPublic = Depends(get_current_user),
     db: AsyncDatabase = Depends(_db_dep),
     bucket: AsyncGridFSBucket = Depends(_gridfs_dep),
 ):
@@ -416,6 +464,7 @@ async def delete_saved_kundli(
     doc = await db["kundlis"].find_one({"_id": oid})
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Saved Kundli not found.")
+    _ensure_kundli_access(doc, user)
 
     if doc.get("pdf_file_id"):
         await delete_file(bucket, doc["pdf_file_id"])
@@ -427,7 +476,7 @@ async def delete_saved_kundli(
 async def send_saved_kundli_whatsapp(
     kundli_id: str,
     payload: WhatsAppSendRequest,
-    _: UserPublic = Depends(get_current_user),
+    user: UserPublic = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
     db: AsyncDatabase = Depends(_db_dep),
     bucket: AsyncGridFSBucket = Depends(_gridfs_dep),
@@ -441,6 +490,7 @@ async def send_saved_kundli_whatsapp(
     doc = await db["kundlis"].find_one({"_id": oid})
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Saved Kundli not found.")
+    _ensure_kundli_access(doc, user)
 
     pdf_bytes = await download_bytes(bucket, doc["pdf_file_id"])
     try:

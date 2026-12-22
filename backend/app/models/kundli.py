@@ -5,6 +5,10 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 
+BirthTimeStatus = Literal["exact", "approximate", "unknown"]
+ReportLanguage = Literal["en", "hi", "mr", "gu", "bn", "ta", "te", "kn", "ml", "pa", "or", "sa"]
+
+
 class BirthLocationInput(BaseModel):
     display_name: str = Field(..., min_length=2, max_length=250)
     city: str = Field(..., min_length=1, max_length=120)
@@ -18,6 +22,7 @@ class BirthLocationInput(BaseModel):
 class GenerateKundliRequest(BaseModel):
     person_name: str = Field(..., min_length=2, max_length=120)
     gender: Literal["male", "female", "other"] | None = None
+    language: ReportLanguage = "en"
     birth_date: date
     birth_time_status: Literal["exact", "approximate", "unknown"] = "exact"
     birth_time: str | None = Field(
@@ -115,6 +120,7 @@ class GenerateKundliResponse(BaseModel):
     suggested_filename: str
     person_name: str
     gender: Literal["male", "female", "other"] | None = None
+    language: ReportLanguage = "en"
     birth_date: date
     birth_time: str | None
     birth_time_status: Literal["exact", "approximate", "unknown"]
@@ -148,6 +154,7 @@ class SavedKundliSummary(BaseModel):
     filename: str
     person_name: str
     gender: Literal["male", "female", "other"] | None = None
+    language: ReportLanguage = "en"
     birth_date: date
     birth_time: str | None
     birth_time_status: Literal["exact", "approximate", "unknown"]

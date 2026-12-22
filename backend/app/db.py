@@ -48,6 +48,14 @@ async def ensure_indexes(db: AsyncDatabase) -> None:
     """Create indexes required for authentication, sessions, search, and temp expiry."""
     await db["users"].create_index([("username", ASCENDING)], unique=True)
     await db["users"].create_index([("email", ASCENDING)], unique=True)
+    await db["users"].create_index([("mobile", ASCENDING)])
+    await db["users"].create_index([("created_at", DESCENDING)])
+
+    await db["plans"].create_index([("slug", ASCENDING)], unique=True)
+
+    await db["coupons"].create_index([("code", ASCENDING)], unique=True)
+    await db["coupons"].create_index([("is_active", ASCENDING)])
+    await db["coupons"].create_index([("expires_at", ASCENDING)])
 
     await db["sessions"].create_index([("session_id", ASCENDING)], unique=True)
     await db["sessions"].create_index([("expires_at", ASCENDING)], expireAfterSeconds=0)

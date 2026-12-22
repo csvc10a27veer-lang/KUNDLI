@@ -11,7 +11,7 @@ A full-stack web application for authorized staff of **Vedic Jyotish Sansthan Pr
   - `skyfield_jpl` (default): **MIT-licensed** Skyfield + NASA JPL `de421.bsp` ephemeris.
   - `pyswisseph` (optional): Swiss Ephemeris binding (see licensing note below).
   - `licensed_api` (adapter point): Commercial external astrology calculation API.
-- **Location & Time Zones:** Geocoding via Nominatim / OpenCage (with curated offline city fallback) and historical IANA time-zone conversion via `timezonefinder` + Python `zoneinfo` + `tzdata`.
+- **Location & Time Zones:** Geocoding via LocationIQ, Google Maps (Places Text Search & Geocoding API), Nominatim, or OpenCage (with curated offline city fallback) and historical IANA time-zone conversion via `timezonefinder` + Python `zoneinfo` + `tzdata`.
 - **PDF Rendering:** Server-side A4 ReportLab generator (`backend/app/services/pdf_service.py`) with reusable vector North/South Indian charts, page headers/footers, and `Page X of Y` numbering.
 
 ---

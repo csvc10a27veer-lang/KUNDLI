@@ -16,6 +16,7 @@ import {
 import { AppShell } from "@/components/AppShell";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { api, ApiError } from "@/lib/api";
+import { LANGUAGE_BY_CODE } from "@/lib/languages";
 import { sharePdfToWhatsApp } from "@/lib/whatsapp";
 import type { SavedKundliSummary } from "@/types";
 
@@ -215,7 +216,12 @@ export default function SavedKundlisPage() {
                     {items.map((item) => (
                       <tr key={item.id} className="hover:bg-parchment/70">
                         <td className="px-4 py-3.5">
-                          <div className="font-semibold text-stone-900">{item.saved_name}</div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-stone-900">{item.saved_name}</span>
+                            <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-semibold text-stone-700">
+                              {(item.language && LANGUAGE_BY_CODE[item.language]?.shortLabel) || "EN"}
+                            </span>
+                          </div>
                           <div className="text-xs text-stone-500">{item.filename}</div>
                         </td>
                         <td className="px-4 py-3.5">

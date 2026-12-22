@@ -547,3 +547,425 @@ def calculate_kundli(
         ),
     )
     return meta, chart, warnings
+
+
+def build_full_report_data(
+    birth_date_val,
+    location,
+    calc_meta: CalculationMetadata,
+    chart_data: ChartData,
+    conventions: CalculationConventions,
+    settings: Settings,
+) -> dict:
+    """Compute all extended Vedic tables deterministically for the multi-page English report."""
+    from app.services.vedic_tables import (
+        DASHA_ORDER,
+        DASHA_YEARS,
+        FAVOURABLE_BY_RASHI,
+        GHATAK_BY_RASHI,
+        NAKSHATRA_GANA,
+        NAKSHATRA_LORDS,
+        NAKSHATRA_NADI,
+        NAKSHATRA_NAMES,
+        NAKSHATRA_PAYA,
+        NAKSHATRA_YONI,
+        PLANET_ABBR,
+        RASHI_VARNA,
+        RASHI_VASHYA,
+        SHODASHVARGA_DEFS,
+        SIGN_LORDS,
+        SIGN_NAMES,
+        compute_ashtakavarga,
+        compute_chara_dasha,
+        compute_maitri,
+        compute_panchang,
+        compute_sade_sati_periods,
+        compute_shadbala_and_bhavabala,
+        compute_sunrise_sunset,
+        compute_varshaphal,
+        compute_western_aspect,
+        compute_yogini_dasha,
+        format_dms_colon,
+        format_ghati_pal,
+        get_kp_lords,
+        get_varga_sign_num,
+    )
+
+    local_dt = datetime.fromisoformat(calc_meta.local_datetime_iso)
+    utc_dt = datetime.fromisoformat(calc_meta.utc_datetime_iso)
+    ts, eph = _get_skyfield_env(settings.ephemeris_data_path)
+    t_sf = ts.from_datetime(utc_dt)
+    jd_tt = float(t_sf.tt)
+    eps_deg = _mean_obliquity_deg(jd_tt)
+
+    planet_lons = {p.name: p.longitude for p in chart_data.planets}
+    planet_retro = {p.name: p.retrograde for p in chart_data.planets}
+    planet_sign_nums = {p.name: p.sign_num for p in chart_data.planets}
+    asc_lon = ((chart_data.ascendant_sign_num - 1) * 30.0) + chart_data.ascendant_degree
+    asc_sign_num = chart_data.ascendant_sign_num
+    moon_lon = planet_lons["Moon"]
+    sun_lon = planet_lons["Sun"]
+
+    # Sidereal Time (RAMC) & LMT corrections
+    gast_hours = float(t_sf.gast)
+    ramc_deg = (gast_hours * 15.0 + location.longitude) % 360.0
+    sidereal_hours = ramc_deg / 15.0
+    sh = int(sidereal_hours)
+    sm = int((sidereal_hours - sh) * 60.0)
+    ss = int(round((((sidereal_hours - sh) * 60.0) - sm) * 60.0)) % 60
+
+    tz_offset_hours = (local_dt.utcoffset().total_seconds() / 3600.0) if local_dt.utcoffset() else 5.5
+    std_lon = tz_offset_hours * 15.0
+    lmt_diff_min = (location.longitude - std_lon) * 4.0
+    lmt_dt = local_dt + timedelta(minutes=lmt_diff_min)
+    sign_lmt = "-" if lmt_diff_min < 0 else "+"
+    abs_sec_lmt = abs(int(round(lmt_diff_min * 60)))
+    lh, lrem = divmod(abs_sec_lmt, 3600)
+    lm, ls = divmod(lrem, 60)
+
+    sunrise_str, sunset_str, day_dur_str, isht_ghati = compute_sunrise_sunset(
+        local_dt, location.latitude, location.longitude, ts, eph
+    )
+    is_day_birth = sunrise_str <= local_dt.strftime("%H:%M:%S") <= sunset_str
+    panchang = compute_panchang(sun_lon, moon_lon, local_dt)
+
+    # Moon Nakshatra & Dasha Balance (Y M D)
+    _, moon_pada, moon_nak_idx, frac_elapsed = get_nakshatra_and_pada(moon_lon)
+    moon_sign_idx = planet_sign_nums["Moon"] - 1
+    first_lord = NAKSHATRA_LORDS[moon_nak_idx]
+    rem_years_float = DASHA_YEARS[first_lord] * max(0.0, 1.0 - frac_elapsed)
+    by = int(rem_years_float)
+    bm = int((rem_years_float - by) * 12)
+    bd = int(round((((rem_years_float - by) * 12) - bm) * 30))
+    dasha_bal_ymd = f"{first_lord} {by}Y {bm}M {bd}D"
+
+    # Numerology Bhagyank (sum of DOB digits)
+    dob_digits = [int(ch) for ch in birth_date_val.strftime("%d%m%Y") if ch.isdigit()]
+    bhagyank = sum(dob_digits)
+    while bhagyank > 9:
+        bhagyank = sum(int(c) for c in str(bhagyank))
+
+    # Tropical Sun sign
+    sun_trop_sign_idx = int(((sun_lon + calc_meta.ayanamsha_value_deg) % 360.0) // 30.0)
+
+    avakahada = {
+        "paya": NAKSHATRA_PAYA[moon_nak_idx],
+        "varna": RASHI_VARNA[moon_sign_idx],
+        "yoni": NAKSHATRA_YONI[moon_nak_idx],
+        "gana": NAKSHATRA_GANA[moon_nak_idx],
+        "vashya": RASHI_VASHYA[moon_sign_idx],
+        "nadi": NAKSHATRA_NADI[moon_nak_idx],
+        "dasha_balance": dasha_bal_ymd,
+        "lagna": SIGN_NAMES[asc_sign_num - 1],
+        "lagna_lord": SIGN_LORDS[asc_sign_num - 1],
+        "rashi": SIGN_NAMES[moon_sign_idx],
+        "rashi_lord": SIGN_LORDS[moon_sign_idx],
+        "nakshatra_pada": f"{NAKSHATRA_NAMES[moon_nak_idx]} - {moon_pada}",
+        "nakshatra_lord": first_lord,
+        "julian_day": int(round(calc_meta.julian_day_ut)),
+        "sun_sign_indian": SIGN_NAMES[planet_sign_nums["Sun"] - 1],
+        "sun_sign_western": SIGN_NAMES[sun_trop_sign_idx],
+        "ayanamsha": format_dms_colon(calc_meta.ayanamsha_value_deg),
+        "ayanamsha_name": conventions.ayanamsha.replace("_", " ").title(),
+        "obliquity": format_dms_colon(eps_deg),
+        "sidereal_time": f"{sh:02d}:{sm:02d}:{ss:02d}",
+    }
+
+    personal = {
+        "weekday": panchang["weekday"],
+        "ishtakala": format_ghati_pal(isht_ghati),
+        "tz_hours": f"{tz_offset_hours:+.2f}".rstrip("0").rstrip(".") if tz_offset_hours != 5.5 else "+5.5",
+        "lat_dms": f"{abs(location.latitude):.2f} {'N' if location.latitude >= 0 else 'S'}",
+        "lon_dms": f"{abs(location.longitude):.2f} {'E' if location.longitude >= 0 else 'W'}",
+        "lmt_corr": f"{sign_lmt}{lh:02d}:{lm:02d}:{ls:02d}",
+        "war_corr": "00:00:00",
+        "lmt_time": lmt_dt.strftime("%I:%M:%S %p"),
+        "gmt_time": utc_dt.strftime("%I:%M:%S %p"),
+        "tithi": panchang["tithi"],
+        "hindu_day": panchang["weekday"],
+        "paksha": panchang["paksha"],
+        "yoga": panchang["yoga"],
+        "karana": panchang["karana"],
+        "sunrise": sunrise_str,
+        "sunset": sunset_str,
+        "day_duration": day_dur_str,
+        "bhagyank": bhagyank,
+    }
+
+    favourable = FAVOURABLE_BY_RASHI[moon_sign_idx]
+    ghatak = GHATAK_BY_RASHI[moon_sign_idx]
+
+    # Bhava Chalit cusps (Sripati/Porphyry)
+    asc_t, mc_t = _compute_tropical_asc_and_mc(ramc_deg, eps_deg, location.latitude)
+    mid_cusps = _porphyry_cusps((asc_t - calc_meta.ayanamsha_value_deg) % 360.0, (mc_t - calc_meta.ayanamsha_value_deg) % 360.0)
+    chalit_rows = []
+    for i in range(12):
+        prev_mid = mid_cusps[(i - 1) % 12]
+        cur_mid = mid_cusps[i]
+        span = (cur_mid - prev_mid) % 360.0
+        start_lon = (prev_mid + span / 2.0) % 360.0
+        s_sign = SIGN_NAMES[int(start_lon // 30.0)]
+        m_sign = SIGN_NAMES[int(cur_mid // 30.0)]
+        chalit_rows.append({
+            "house": i + 1,
+            "start_sign": s_sign,
+            "start_deg": format_dms_colon(start_lon % 30.0),
+            "mid_sign": m_sign,
+            "mid_deg": format_dms_colon(cur_mid % 30.0),
+            "start_lon": start_lon,
+            "mid_lon": cur_mid,
+        })
+
+    # Ashtakavarga & Prastarashtakavarga
+    ashtak = compute_ashtakavarga(planet_sign_nums, asc_sign_num)
+
+    # Full 81 Vimshottari Mahadasha -> Antardasha sub-periods
+    year_days = float(conventions.dasha_year_days)
+    start_d_idx = DASHA_ORDER.index(first_lord)
+    vim_full_blocks = []
+    m_cur = local_dt
+    for m_off in range(9):
+        m_lord = DASHA_ORDER[(start_d_idx + m_off) % 9]
+        full_m_yrs = DASHA_YEARS[m_lord]
+        m_dur_yrs = rem_years_float if m_off == 0 else float(full_m_yrs)
+        m_end = m_cur + timedelta(days=m_dur_yrs * year_days)
+
+        # Antardasha starts from Mahadasha lord; if first Mahadasha, skip antars before birth
+        a_start_idx = DASHA_ORDER.index(m_lord)
+        antar_rows = []
+        a_cur_full = m_end - timedelta(days=full_m_yrs * year_days)
+        for a_off in range(9):
+            a_lord = DASHA_ORDER[(a_start_idx + a_off) % 9]
+            a_dur_yrs = full_m_yrs * (DASHA_YEARS[a_lord] / 120.0)
+            a_end_full = a_cur_full + timedelta(days=a_dur_yrs * year_days)
+            if m_off == 0 and a_end_full <= local_dt:
+                antar_rows.append((a_lord, "00-00-00"))
+            else:
+                antar_rows.append((a_lord, a_end_full.strftime("%d-%m-%y")))
+            a_cur_full = a_end_full
+
+        vim_full_blocks.append({
+            "lord": m_lord,
+            "years": full_m_yrs,
+            "start": m_cur.strftime("%d-%m-%y"),
+            "end": m_end.strftime("%d-%m-%y"),
+            "start_long": m_cur.strftime("%b %d, %Y"),
+            "end_long": m_end.strftime("%b %d, %Y"),
+            "antars": antar_rows,
+        })
+        m_cur = m_end
+
+    # Manglik Dosha check (Mars in houses 1, 2, 4, 7, 8, 12 from Lagna or Moon)
+    mars_house_lagna = next(p.house for p in chart_data.planets if p.name == "Mars")
+    mars_house_moon = ((planet_sign_nums["Mars"] - planet_sign_nums["Moon"]) % 12) + 1
+    manglik_lagna = mars_house_lagna in (1, 2, 4, 7, 8, 12)
+    manglik_moon = mars_house_moon in (1, 2, 4, 7, 8, 12)
+
+    # Kaalsarp Dosha check (all 7 visible planets strictly on one arc between Rahu and Ketu)
+    rahu_l = planet_lons["Rahu"]
+    ketu_l = planet_lons["Ketu"]
+    vis_lons = [planet_lons[p] for p in ("Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus", "Saturn")]
+    arc1 = all(((l - rahu_l) % 360.0) < ((ketu_l - rahu_l) % 360.0) for l in vis_lons)
+    arc2 = all(((l - ketu_l) % 360.0) < ((rahu_l - ketu_l) % 360.0) for l in vis_lons)
+    has_kaalsarp = arc1 or arc2
+
+    # Shani Sade Sati & Panoti
+    sade_sati = compute_sade_sati_periods(
+        planet_sign_nums["Moon"], birth_date_val, calc_meta.ayanamsha_value_deg, ts, eph
+    )
+
+    # Varshaphal (Tajika Annual Chart)
+    varshaphal = compute_varshaphal(
+        sun_lon, utc_dt, location.latitude, location.longitude, calc_meta.timezone,
+        calc_meta.ayanamsha_value_deg, asc_sign_num, ts, eph
+    )
+
+    # Yogini Dasha
+    yogini = compute_yogini_dasha(moon_nak_idx, frac_elapsed, local_dt, year_days)
+
+    # Jaimini Karakas, Karakamsha, Swamsha, Avasthas, Chara Dasha
+    seven_karaka_planets = ["Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus", "Saturn"]
+    sorted_by_deg = sorted(seven_karaka_planets, key=lambda n: planet_lons[n] % 30.0, reverse=True)
+    karaka_labels = ["Atmakaraka", "Amatyakaraka", "Bhratrukaraka", "Matrukaraka", "Pitrukaraka", "Gnatikaraka", "Darakaraka"]
+    sthira_karakas = ["Sun", "Mercury", "Mars", "Moon", "Jupiter", "Saturn", "Venus"]
+    jaimini_karakas = [
+        {"karaka": lbl, "sthira": st, "chara": ch}
+        for lbl, st, ch in zip(karaka_labels, sthira_karakas, sorted_by_deg)
+    ]
+    atmakaraka = sorted_by_deg[0]
+    ak_navamsa_sign = get_varga_sign_num(planet_lons[atmakaraka], 9)
+    karakamsha_houses: dict[int, list[str]] = {h: [] for h in range(1, 13)}
+    swamsha_houses: dict[int, list[str]] = {h: [] for h in range(1, 13)}
+    for p in chart_data.planets:
+        lbl = PLANET_ABBR[p.name]
+        h_k = ((p.sign_num - ak_navamsa_sign) % 12) + 1
+        karakamsha_houses[h_k].append(lbl)
+        p_d9_s = get_varga_sign_num(p.longitude, 9)
+        h_s = ((p_d9_s - ak_navamsa_sign) % 12) + 1
+        swamsha_houses[h_s].append(lbl)
+
+    avasthas = []
+    for p in chart_data.planets[:7]:
+        deg = p.degree_in_sign
+        is_odd_sign = (p.sign_num % 2 == 1)
+        idx_b = min(4, int(deg // 6.0))
+        baladi_names = ["Bala (Infant)", "Kumara (Youth)", "Yuva (Adult)", "Vriddha (Aged)", "Mrita (Dead)"]
+        if not is_odd_sign:
+            baladi_names = list(reversed(baladi_names))
+        jagrat = "Jagrat (Awake)" if p.sign_num in (1, 4, 5, 7, 9, 11) else "Sushupti (Asleep)"
+        deeptadi = "Deepta (Bright)" if p.sign_num == planet_sign_nums["Moon"] else ("Swastha" if deg > 10 and deg < 20 else "Shanta (Calm)")
+        avasthas.append({"planet": p.name, "jagrat": jagrat, "baladi": baladi_names[idx_b], "deeptadi": deeptadi})
+
+    chara_dasha = compute_chara_dasha(asc_sign_num, planet_sign_nums, local_dt)
+
+    # Current Transits (Gochar) as of generation UTC date
+    now_utc = datetime.now(timezone.utc)
+    if now_utc.year > 2050:
+        now_utc = datetime(2050, 1, 1, 12, 0, tzinfo=timezone.utc)
+    t_now = ts.from_datetime(now_utc)
+    ay_now = _compute_ayanamsha_deg(conventions.ayanamsha, t_now, eph["earth"], float(t_now.tt))
+    gochar_bodies = {
+        "Sun": "sun", "Moon": "moon", "Mars": "mars", "Mercury": "mercury",
+        "Jupiter": "jupiter barycenter", "Venus": "venus", "Saturn": "saturn barycenter",
+    }
+    gochar = []
+    for p_name, key in gochar_bodies.items():
+        _, l_g, _ = eph["earth"].at(t_now).observe(eph[key]).apparent().ecliptic_latlon("date")
+        sid_g = (float(l_g.degrees) - ay_now) % 360.0
+        s_g = int(sid_g // 30.0) + 1
+        h_from_moon = ((s_g - planet_sign_nums["Moon"]) % 12) + 1
+        gochar.append({"planet": p_name, "sign": SIGN_NAMES[s_g - 1], "house_from_moon": h_from_moon})
+    rahu_now = (_mean_lunar_node_trop(float(t_now.tt)) - ay_now) % 360.0
+    ketu_now = (rahu_now + 180.0) % 360.0
+    for n_name, n_lon in (("Rahu", rahu_now), ("Ketu", ketu_now)):
+        s_g = int(n_lon // 30.0) + 1
+        h_from_moon = ((s_g - planet_sign_nums["Moon"]) % 12) + 1
+        gochar.append({"planet": n_name, "sign": SIGN_NAMES[s_g - 1], "house_from_moon": h_from_moon})
+
+    # Lal Kitab Table & Dasha (house-based planets from Lagna)
+    lk_benefic_houses = {
+        "Sun": {1, 2, 5, 9, 11}, "Moon": {1, 2, 4, 7, 9}, "Mars": {1, 3, 6, 10, 11},
+        "Mercury": {1, 2, 4, 5, 7, 10}, "Jupiter": {1, 2, 4, 5, 8, 9, 12}, "Venus": {1, 2, 3, 4, 7, 12},
+        "Saturn": {1, 3, 7, 10, 11}, "Rahu": {3, 4, 6}, "Ketu": {6, 9, 12},
+    }
+    lk_planets = []
+    for p in chart_data.planets:
+        lk_planets.append({
+            "planet": p.name,
+            "sign": SIGN_NAMES[p.sign_num - 1],
+            "house": p.house,
+            "sleeping": "No" if p.house in (1, 4, 7, 10) else "Yes",
+            "awakener": "Yes" if p.house == 10 else "No",
+            "nature": "Benefic" if p.house in lk_benefic_houses.get(p.name, set()) else "Malefic",
+        })
+    lk_cycle = [("Saturn", 6), ("Rahu", 6), ("Ketu", 3), ("Jupiter", 6), ("Sun", 2), ("Moon", 1), ("Venus", 3), ("Mars", 6), ("Mercury", 2)]
+    lk_dashas = []
+    lk_cur = local_dt
+    for round_i in range(3):
+        for l_lord, l_yrs in lk_cycle:
+            l_end = datetime(lk_cur.year + l_yrs, lk_cur.month, min(28, lk_cur.day), tzinfo=lk_cur.tzinfo)
+            lk_dashas.append({
+                "lord": l_lord,
+                "years": l_yrs,
+                "start": lk_cur.strftime("%d/%m/%Y"),
+                "end": l_end.strftime("%d/%m/%Y"),
+            })
+            lk_cur = l_end
+
+    # Shodashvarga (16 Divisional Charts)
+    varga_table_signs = []
+    varga_table_houses = []
+    varga_charts = []
+    for idx_v, (code, label, desc) in enumerate(SHODASHVARGA_DEFS, 1):
+        div_num = int(code[1:])
+        asc_v = get_varga_sign_num(asc_lon, div_num)
+        sign_row = {"num": idx_v, "code": code, "name": label, "asc": asc_v}
+        house_row = {"num": idx_v, "code": code, "name": label, "asc": 1}
+        v_houses: dict[int, list[str]] = {h: [] for h in range(1, 13)}
+        for p in chart_data.planets:
+            p_v = get_varga_sign_num(p.longitude, div_num)
+            p_h = ((p_v - asc_v) % 12) + 1
+            sign_row[p.name] = p_v
+            house_row[p.name] = p_h
+            v_houses[p_h].append(PLANET_ABBR[p.name])
+        varga_table_signs.append(sign_row)
+        varga_table_houses.append(house_row)
+        varga_charts.append({"code": code, "title": f"{label} — {desc}", "asc_sign_num": asc_v, "houses": v_houses})
+
+    # KP System (using KP New ayanamsha offset)
+    kp_ay = _compute_ayanamsha_deg("kp", t_sf, eph["earth"], jd_tt)
+    kp_delta = calc_meta.ayanamsha_value_deg - kp_ay  # shift from active ayanamsha to KP
+    kp_cusps = []
+    for c_row in chalit_rows:
+        c_kp_lon = (c_row["start_lon"] + kp_delta) % 360.0
+        s_l, st_l, sb_l, ssb_l = get_kp_lords(c_kp_lon)
+        kp_cusps.append({
+            "house": c_row["house"],
+            "deg": f"{c_kp_lon:06.2f}°",
+            "sign_lord": s_l, "star_lord": st_l, "sub_lord": sb_l, "sub_sub_lord": ssb_l,
+        })
+    kp_planets = []
+    for p in chart_data.planets:
+        p_kp_lon = (p.longitude + kp_delta) % 360.0
+        s_l, st_l, sb_l, ssb_l = get_kp_lords(p_kp_lon)
+        kp_planets.append({
+            "planet": p.name,
+            "deg": f"{p_kp_lon:06.2f}°",
+            "sign_lord": s_l, "star_lord": st_l, "sub_lord": sb_l, "sub_sub_lord": ssb_l,
+        })
+
+    # Maitri, Shadbala, Bhavabala, Western Aspects
+    maitri = compute_maitri(planet_sign_nums)
+    strength = compute_shadbala_and_bhavabala(
+        planet_lons, planet_retro, planet_sign_nums, asc_lon,
+        (mc_t - calc_meta.ayanamsha_value_deg) % 360.0,
+        ashtak["bhinna"], maitri, local_dt, is_day_birth,
+    )
+
+    p_order_9 = [p.name for p in chart_data.planets]
+    western_p2p: dict[str, dict[str, str]] = {}
+    for p1 in p_order_9:
+        p1_w = {}
+        for p2 in p_order_9:
+            val = "—" if p1 == p2 else compute_western_aspect(planet_lons[p1], planet_lons[p2])
+            p1_w[p2] = val.replace(" (", "\n(")
+        western_p2p[p1] = p1_w
+    western_bhava = {
+        p1: {h_r["house"]: compute_western_aspect(planet_lons[p1], h_r["mid_lon"]).replace(" (", "\n(") for h_r in chalit_rows}
+        for p1 in p_order_9
+    }
+    western_kp = {
+        p1: {h_r["house"]: compute_western_aspect(planet_lons[p1], (h_r["start_lon"] + kp_delta) % 360.0).replace(" (", "\n(") for h_r in chalit_rows}
+        for p1 in p_order_9
+    }
+
+    return {
+        "avakahada": avakahada,
+        "personal": personal,
+        "favourable": favourable,
+        "ghatak": ghatak,
+        "chalit_rows": chalit_rows,
+        "ashtak": ashtak,
+        "vim_full_blocks": vim_full_blocks,
+        "manglik": {"from_lagna": manglik_lagna, "from_moon": manglik_moon, "mars_h_lagna": mars_house_lagna, "mars_h_moon": mars_house_moon},
+        "kaalsarp": {"present": has_kaalsarp},
+        "sade_sati": sade_sati,
+        "varshaphal": varshaphal,
+        "yogini": yogini,
+        "jaimini": {
+            "atmakaraka": atmakaraka,
+            "karakamsha_sign": ak_navamsa_sign,
+            "karakamsha_houses": karakamsha_houses,
+            "swamsha_houses": swamsha_houses,
+            "karakas": jaimini_karakas,
+            "avasthas": avasthas,
+            "chara_dasha": chara_dasha,
+        },
+        "gochar": gochar,
+        "lal_kitab": {"planets": lk_planets, "dashas": lk_dashas},
+        "shodashvarga": {"signs": varga_table_signs, "houses": varga_table_houses, "charts": varga_charts},
+        "kp": {"ayanamsha": format_dms_colon(kp_ay), "cusps": kp_cusps, "planets": kp_planets},
+        "maitri": maitri,
+        "strength": strength,
+        "western_aspects": {"p2p": western_p2p, "bhava": western_bhava, "kp": western_kp},
+    }
