@@ -11,7 +11,6 @@ import {
   LayoutDashboard,
   LogOut,
   Mail,
-  MapPin,
   Menu,
   Phone,
   Settings as SettingsIcon,
@@ -182,9 +181,6 @@ export function AppShell({ children }: AppShellProps) {
   const logoSrc = orgSettings.has_logo
     ? `/api/settings/logo?t=${encodeURIComponent(orgSettings.updated_at || "1")}`
     : "/images/vjsp-logo.png?v=2";
-  const footerAddress = orgSettings.address?.trim() || "Prayagraj, Uttar Pradesh, India";
-  const footerEmail = orgSettings.email?.trim() || "support@vjsp.org";
-  const footerPhone = orgSettings.phone?.trim() || "+91 98765 43210";
 
   return (
     <div
@@ -505,42 +501,37 @@ export function AppShell({ children }: AppShellProps) {
 
           {/* Mobile: two-column row inside arch + centered legal row | Desktop: single horizontal row */}
           <div className="flex flex-col items-center gap-1.5 text-xs md:flex-row md:items-center md:justify-between md:gap-4 md:pl-48 lg:pl-56">
-            <div className="flex w-full items-center justify-between gap-3 md:w-auto md:flex-nowrap md:justify-start md:gap-5">
-              <div className="flex min-w-0 flex-1 items-center gap-2.5 md:flex-initial">
-                <MapPin className="h-5 w-5 shrink-0 text-[#E5B95C] md:h-4 md:w-4" />
-                <div className="min-w-0">
-                  <div className="font-semibold leading-snug text-white">
-                    {orgSettings.organization_name}
-                  </div>
-                  <div className="text-[11px] leading-snug text-amber-100/80">
-                    {footerAddress}
-                  </div>
-                </div>
+            <div className="flex w-full flex-col items-center gap-1.5 text-center md:w-auto md:flex-row md:flex-nowrap md:items-center md:justify-start md:gap-5 md:text-left">
+              <div className="font-semibold text-[#F3D37A]">
+                Developed by Fourise Software Solutions Pvt. Ltd.
               </div>
 
               <div
-                className="h-9 w-px shrink-0 bg-gradient-to-b from-transparent via-[#E5B95C]/75 to-transparent md:h-6"
+                className="hidden h-6 w-px shrink-0 bg-gradient-to-b from-transparent via-[#E5B95C]/75 to-transparent md:block"
                 aria-hidden="true"
               />
 
-              <div className="flex shrink-0 flex-col items-start gap-1 text-[11px] sm:text-xs md:flex-row md:items-center md:gap-5">
+              <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] sm:text-xs md:flex-nowrap md:justify-start md:gap-5">
                 <a
-                  href={`mailto:${footerEmail}`}
+                  href="mailto:info@fouriseindia.com"
                   className="inline-flex items-center gap-1.5 whitespace-nowrap text-amber-100/95 transition hover:text-[#F3D37A] sm:gap-2"
                 >
                   <Mail className="h-4 w-4 shrink-0 text-[#E5B95C]" />
-                  <span>{footerEmail}</span>
+                  <span>info@fouriseindia.com</span>
                 </a>
 
                 <div className="hidden h-6 w-px bg-[#E5B95C]/45 md:block" aria-hidden="true" />
 
-                <a
-                  href={`tel:${footerPhone.replace(/[^+\d]/g, "")}`}
-                  className="inline-flex items-center gap-1.5 whitespace-nowrap text-amber-100/95 transition hover:text-[#F3D37A] sm:gap-2"
-                >
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-amber-100/95 sm:gap-2">
                   <Phone className="h-4 w-4 shrink-0 text-[#E5B95C]" />
-                  <span>{footerPhone}</span>
-                </a>
+                  <a href="tel:02045093482" className="transition hover:text-[#F3D37A]">
+                    020-45093482
+                  </a>
+                  <span className="text-[#E5B95C]/60">/</span>
+                  <a href="tel:+919527605805" className="transition hover:text-[#F3D37A]">
+                    9527605805
+                  </a>
+                </span>
               </div>
             </div>
 

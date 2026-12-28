@@ -143,10 +143,6 @@ export default function RefundPolicyPage() {
                   <span>
                     <strong className="text-[#5F1218]">Organization:</strong> Vedic Marg
                   </span>
-                  <span>
-                    <strong className="text-[#5F1218]">Location:</strong> Prayagraj, Uttar Pradesh,
-                    India
-                  </span>
                 </div>
                 <p className="mt-1.5 text-stone-600">
                   We encourage individuals to clarify the applicable service charges, cancellation

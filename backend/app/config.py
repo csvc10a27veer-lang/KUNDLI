@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     app_name: str = "Vedic Jyotish Sansthan Prayagraj"
     environment: Literal["development", "staging", "production"] = "development"
     debug: bool = False
+    port: int = 8000
     cors_origins: str = "http://localhost:3000"
 
     # Security & Sessions

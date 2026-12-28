@@ -1,5 +1,6 @@
 """MongoDB async client, GridFS bucket, and index management."""
 
+import logging
 from gridfs import AsyncGridFSBucket
 from pymongo import ASCENDING, DESCENDING, AsyncMongoClient
 # pyrefly: ignore[missing-import]
@@ -7,18 +8,22 @@ from pymongo.asynchronous.database import AsyncDatabase
 
 from app.config import Settings
 
+logger = logging.getLogger("vjsp.db")
+
 _client: AsyncMongoClient | None = None
 _db: AsyncDatabase | None = None
 _gridfs: AsyncGridFSBucket | None = None
 
 
 async def connect_db(settings: Settings) -> AsyncDatabase:
-    """Initialize MongoDB connection, GridFS bucket, and required indexes."""
+    """Initialize MongoDB connection using MONGODB_URI, verify with ping, and ensure indexes."""
     global _client, _db, _gridfs
     _client = AsyncMongoClient(settings.mongodb_uri, serverSelectionTimeoutMS=5000)
+    await _client.admin.command("ping")
     _db = _client[settings.mongodb_db_name]
     _gridfs = AsyncGridFSBucket(_db, bucket_name="kundli_pdfs")
     await ensure_indexes(_db)
+    logger.info("MongoDB connected (db=%s)", settings.mongodb_db_name)
     return _db
 
 
