@@ -32,7 +32,10 @@ from app.models.admin import (
     UpdatePlanRequest,
 )
 from app.models.auth import UserPublic
+from app.models.payments import AdminPaymentOrderItem
 from app.models.settings import OrganizationSettings, UpdateOrganizationSettingsRequest
+from app.services.cashfree_service import paise_to_rupees_str
+from app.services.payment_fulfillment import verify_and_fulfill_order
 from app.services.storage_service import delete_file, download_bytes
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -329,7 +332,11 @@ async def grant_user_membership(
                 "plan": payload.plan,
                 "membership_expires_at": expires_at,
                 "updated_at": now,
-            }
+            },
+            "$inc": {
+                "admin_membership_revision": 1,
+                "membership_version": 1,
+            },
         },
         return_document=True,
     )
@@ -358,7 +365,11 @@ async def revoke_user_membership(
                 "plan": "free",
                 "membership_expires_at": None,
                 "updated_at": now,
-            }
+            },
+            "$inc": {
+                "admin_membership_revision": 1,
+                "membership_version": 1,
+            },
         },
         return_document=True,
     )
@@ -719,3 +730,66 @@ async def update_coupon_status(
     if not updated:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Coupon not found.")
     return _serialize_coupon(updated, datetime.now().date())
+
+
+def _serialize_admin_payment_order(doc: dict) -> AdminPaymentOrderItem:
+    amount_paise = int(doc.get("amount_paise", 0))
+    env = str(doc.get("gateway_environment") or "SANDBOX").upper()
+    return AdminPaymentOrderItem(
+        order_id=doc["order_id"],
+        support_reference=doc["order_id"],
+        user_id=doc["user_id"],
+        plan_slug=doc["plan_slug"],
+        plan_name=doc.get("plan_name_snapshot") or doc["plan_slug"],
+        billing_cycle=doc["billing_cycle"],
+        duration_days=int(doc["duration_days"]),
+        amount_paise=amount_paise,
+        amount_rupees=paise_to_rupees_str(amount_paise),
+        currency=str(doc.get("currency") or "INR"),
+        gateway_environment="PRODUCTION" if env == "PRODUCTION" else "SANDBOX",
+        payment_status=doc.get("payment_status") or "PENDING",
+        fulfillment_status=doc.get("fulfillment_status") or "PENDING",
+        open_checkout=bool(doc.get("open_checkout", False)),
+        cf_order_id=str(doc.get("cf_order_id") or ""),
+        cf_payment_id=str(doc.get("cf_payment_id") or ""),
+        review_reason=str(doc.get("review_reason") or ""),
+        failure_reason=str(doc.get("failure_reason") or ""),
+        attempt_count=len(doc.get("payment_attempts") or []),
+        applied_at=_as_utc(doc.get("applied_at")),
+        membership_expires_at_after=_as_utc(doc.get("membership_expires_at_after")),
+        created_at=_as_utc(doc.get("created_at")) or datetime.now(timezone.utc),
+        updated_at=_as_utc(doc.get("updated_at")) or datetime.now(timezone.utc),
+    )
+
+
+@router.get("/payments/orders", response_model=list[AdminPaymentOrderItem])
+async def list_admin_payment_orders(
+    fulfillment_status: Literal["all", "NEEDS_REVIEW", "PENDING", "FAILED", "COMPLETED", "PROCESSING"] = Query(
+        default="all"
+    ),
+    limit: int = Query(default=50, ge=1, le=200),
+    _: UserPublic = Depends(require_admin),
+    db: AsyncDatabase = Depends(_db_dep),
+):
+    """List payment orders for admin review/support (supports filtering NEEDS_REVIEW)."""
+    filt: dict = {}
+    if fulfillment_status != "all":
+        filt["fulfillment_status"] = fulfillment_status
+    cursor = db["payment_orders"].find(filt).sort([("created_at", -1)]).limit(limit)
+    return [_serialize_admin_payment_order(doc) async for doc in cursor]
+
+
+@router.post("/payments/orders/{order_id}/reconcile", response_model=AdminPaymentOrderItem)
+async def admin_reconcile_payment_order(
+    order_id: str,
+    _: UserPublic = Depends(require_admin),
+    db: AsyncDatabase = Depends(_db_dep),
+):
+    """Manually trigger verification and idempotent fulfillment for a specific order."""
+    from app.config import get_settings
+
+    settings = get_settings()
+    updated = await verify_and_fulfill_order(db, order_id, settings)
+    if not updated:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Payment order not found.")
+    return _serialize_admin_payment_order(updated)

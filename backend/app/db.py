@@ -18,12 +18,27 @@ _gridfs: AsyncGridFSBucket | None = None
 async def connect_db(settings: Settings) -> AsyncDatabase:
     """Initialize MongoDB connection using MONGODB_URI, verify with ping, and ensure indexes."""
     global _client, _db, _gridfs
-    _client = AsyncMongoClient(settings.mongodb_uri, serverSelectionTimeoutMS=5000)
-    await _client.admin.command("ping")
+    _client = AsyncMongoClient(
+        settings.mongodb_uri,
+        serverSelectionTimeoutMS=15000,
+        connectTimeoutMS=15000,
+        socketTimeoutMS=30000,
+        maxIdleTimeMS=45000,
+        retryReads=True,
+        retryWrites=True,
+    )
     _db = _client[settings.mongodb_db_name]
     _gridfs = AsyncGridFSBucket(_db, bucket_name="kundli_pdfs")
-    await ensure_indexes(_db)
-    logger.info("MongoDB connected (db=%s)", settings.mongodb_db_name)
+    try:
+        await _client.admin.command("ping")
+        await ensure_indexes(_db)
+        logger.info("MongoDB connected (db=%s)", settings.mongodb_db_name)
+    except Exception as exc:
+        logger.warning(
+            "MongoDB unreachable at startup (will retry on incoming requests): %s: %s",
+            type(exc).__name__,
+            exc,
+        )
     return _db
 
 
@@ -72,3 +87,31 @@ async def ensure_indexes(db: AsyncDatabase) -> None:
 
     await db["temp_kundlis"].create_index([("temp_id", ASCENDING)], unique=True)
     await db["temp_kundlis"].create_index([("expires_at", ASCENDING)], expireAfterSeconds=0)
+
+    # Cashfree payment orders & webhook deduplication indexes
+    await db["payment_orders"].create_index([("order_id", ASCENDING)], unique=True)
+    await db["payment_orders"].create_index(
+        [("user_id", ASCENDING), ("client_request_id", ASCENDING)],
+        unique=True,
+    )
+    await db["payment_orders"].create_index(
+        [("user_id", ASCENDING), ("gateway_environment", ASCENDING)],
+        unique=True,
+        partialFilterExpression={"open_checkout": True},
+        name="uniq_open_checkout_per_user_env",
+    )
+    await db["payment_orders"].create_index(
+        [("gateway_environment", ASCENDING), ("cf_order_id", ASCENDING)],
+        unique=True,
+        sparse=True,
+        name="uniq_cf_order_per_env",
+    )
+    await db["payment_orders"].create_index([("idempotency_key", ASCENDING)], unique=True)
+    await db["payment_orders"].create_index(
+        [("open_checkout", ASCENDING), ("next_reconcile_at", ASCENDING)]
+    )
+    await db["payment_orders"].create_index(
+        [("fulfillment_status", ASCENDING), ("updated_at", DESCENDING)]
+    )
+    await db["payment_webhook_events"].create_index([("event_key", ASCENDING)], unique=True)
+    await db["payment_webhook_events"].create_index([("order_id", ASCENDING)])

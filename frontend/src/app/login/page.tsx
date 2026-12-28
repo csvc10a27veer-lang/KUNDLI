@@ -50,6 +50,15 @@ function LoginFormContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const reason = searchParams.get("reason");
+  const rawNext = searchParams.get("next");
+  const safeNext =
+    rawNext &&
+    rawNext.startsWith("/") &&
+    !rawNext.startsWith("//") &&
+    !rawNext.includes("://") &&
+    !rawNext.includes("\\")
+      ? rawNext
+      : null;
 
   const [branding, setBranding] = useState<PublicBranding>({
     organization_name: "Vedic Marg",
@@ -113,7 +122,7 @@ function LoginFormContent() {
       setSubmitting(true);
       try {
         await api.register(regName.trim(), trimmedEmail, regPassword);
-        router.replace("/dashboard");
+        router.replace(safeNext || "/dashboard");
       } catch (err) {
         if (err instanceof ApiError) {
           setError(err.message);
@@ -139,9 +148,9 @@ function LoginFormContent() {
     try {
       const session = await api.login(identifier.trim(), password);
       if (session.user.role === "admin" && session.user.email.toLowerCase() === "fourise@gmail.com") {
-        router.replace("/admin");
+        router.replace(safeNext || "/admin");
       } else {
-        router.replace("/dashboard");
+        router.replace(safeNext || "/dashboard");
       }
     } catch (err) {
       if (err instanceof ApiError) {

@@ -1,5 +1,6 @@
 """FastAPI application entrypoint for Vedic Jyotish Sansthan Prayagraj."""
 
+import asyncio
 from contextlib import asynccontextmanager
 import logging
 from fastapi import FastAPI, Request, status
@@ -8,14 +9,30 @@ from fastapi.responses import JSONResponse
 from pymongo.errors import PyMongoError, ServerSelectionTimeoutError
 
 from app.config import get_settings
-from app.db import close_db, connect_db
-from app.routers import admin, auth, kundlis, locations, settings
+from app.db import close_db, connect_db, get_db
+from app.routers import admin, auth, kundlis, locations, payments, settings
+from app.services.payment_fulfillment import run_reconciliation_sweep
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
 logger = logging.getLogger("vjsp")
+
+
+async def _reconcile_loop(stop_event: asyncio.Event, interval_seconds: int) -> None:
+    await asyncio.sleep(10)
+    while not stop_event.is_set():
+        try:
+            cfg = get_settings()
+            if cfg.cashfree_configured:
+                await run_reconciliation_sweep(get_db(), cfg, limit=20)
+        except Exception as exc:
+            logger.warning("Background payment reconciliation error: %s", type(exc).__name__)
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=max(30, interval_seconds))
+        except asyncio.TimeoutError:
+            continue
 
 
 @asynccontextmanager
@@ -25,8 +42,23 @@ async def lifespan(_: FastAPI):
         raise RuntimeError("JWT_SECRET_KEY must be set to a strong secret in production.")
     logger.info("Starting %s in %s mode (ephemeris=%s)", cfg.app_name, cfg.environment, cfg.ephemeris_provider)
     await connect_db(cfg)
-    yield
-    await close_db()
+    stop_event = asyncio.Event()
+    reconcile_task: asyncio.Task | None = None
+    if cfg.cashfree_reconcile_enabled:
+        reconcile_task = asyncio.create_task(
+            _reconcile_loop(stop_event, cfg.cashfree_reconcile_interval_seconds)
+        )
+    try:
+        yield
+    finally:
+        stop_event.set()
+        if reconcile_task is not None:
+            reconcile_task.cancel()
+            try:
+                await reconcile_task
+            except asyncio.CancelledError:
+                pass
+        await close_db()
 
 
 def create_app() -> FastAPI:
@@ -50,6 +82,7 @@ def create_app() -> FastAPI:
     app.include_router(locations.router)
     app.include_router(kundlis.router)
     app.include_router(settings.router)
+    app.include_router(payments.router)
 
     @app.exception_handler(ServerSelectionTimeoutError)
     async def db_timeout_handler(_: Request, exc: ServerSelectionTimeoutError):

@@ -296,3 +296,77 @@ export interface CouponItem {
   created_at: string;
   updated_at: string;
 }
+
+export type PaidPlanSlug = "personal" | "business";
+export type BillingCycle = "monthly" | "yearly";
+export type GatewayEnvironment = "SANDBOX" | "PRODUCTION";
+export type PaymentStatus = "PENDING" | "COMPLETED" | "FAILED" | "EXPIRED" | "CANCELLED";
+export type FulfillmentStatus = "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED" | "NEEDS_REVIEW";
+export type ProviderCreateStatus = "PENDING" | "CREATED" | "UNKNOWN" | "FAILED";
+
+export interface PaymentOrderSummary {
+  order_id: string;
+  support_reference: string;
+  plan_slug: PaidPlanSlug;
+  plan_name: string;
+  billing_cycle: BillingCycle;
+  duration_days: number;
+  amount_paise: number;
+  amount_rupees: string;
+  currency: string;
+  gateway: string;
+  gateway_environment: GatewayEnvironment;
+  mode: "sandbox" | "production";
+  payment_status: PaymentStatus;
+  fulfillment_status: FulfillmentStatus;
+  provider_create_status: ProviderCreateStatus;
+  open_checkout: boolean;
+  payment_session_id: string | null;
+  resumed: boolean;
+  review_reason: string;
+  failure_reason: string;
+  applied_at: string | null;
+  membership_expires_at_before: string | null;
+  membership_expires_at_after: string | null;
+  order_expires_at: string | null;
+  attempt_count: number;
+  latest_attempt_status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MyMembershipResponse {
+  plan: PlanSlug;
+  membership_status: MembershipStatus;
+  membership_expires_at: string | null;
+  checkout_enabled: boolean;
+  cashfree_configured: boolean;
+  mode: "sandbox" | "production";
+  open_order: PaymentOrderSummary | null;
+}
+
+export interface AdminPaymentOrderItem {
+  order_id: string;
+  support_reference: string;
+  user_id: string;
+  plan_slug: PaidPlanSlug;
+  plan_name: string;
+  billing_cycle: BillingCycle;
+  duration_days: number;
+  amount_paise: number;
+  amount_rupees: string;
+  currency: string;
+  gateway_environment: GatewayEnvironment;
+  payment_status: PaymentStatus;
+  fulfillment_status: FulfillmentStatus;
+  open_checkout: boolean;
+  cf_order_id: string;
+  cf_payment_id: string;
+  review_reason: string;
+  failure_reason: string;
+  attempt_count: number;
+  applied_at: string | null;
+  membership_expires_at_after: string | null;
+  created_at: string;
+  updated_at: string;
+}

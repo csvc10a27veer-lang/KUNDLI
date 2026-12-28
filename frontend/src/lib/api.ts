@@ -1,9 +1,11 @@
 import type {
   AccountType,
   AdminOverview,
+  AdminPaymentOrderItem,
   AdminUserItem,
   AdminUserListResponse,
   AuthSessionResponse,
+  BillingCycle,
   BirthLocationInput,
   BirthTimeStatus,
   BrandingScope,
@@ -11,11 +13,15 @@ import type {
   CouponStatus,
   CouponTargetPlan,
   CouponType,
+  FulfillmentStatus,
   GenderOption,
   GenerateKundliResponse,
   LocationSearchResponse,
   MembershipDurationType,
+  MyMembershipResponse,
   OrganizationSettings,
+  PaidPlanSlug,
+  PaymentOrderSummary,
   PlanItem,
   PublicBranding,
   ReportLanguage,
@@ -90,6 +96,35 @@ export const api = {
 
   getSettings: () => request<OrganizationSettings>("/api/settings", { cache: "no-store" }),
   listPlans: () => request<PlanItem[]>("/api/settings/plans", { cache: "no-store" }),
+  getMyMembership: () => request<MyMembershipResponse>("/api/payments/my-membership", { cache: "no-store" }),
+  createPaymentOrder: (payload: {
+    plan_slug: PaidPlanSlug;
+    billing_cycle: BillingCycle;
+    client_request_id: string;
+    customer_phone?: string;
+    save_phone_to_profile?: boolean;
+  }) =>
+    request<PaymentOrderSummary>("/api/payments/orders", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getPaymentOrder: (orderId: string) =>
+    request<PaymentOrderSummary>(`/api/payments/orders/${encodeURIComponent(orderId)}`, {
+      cache: "no-store",
+    }),
+  refreshPaymentOrder: (orderId: string) =>
+    request<PaymentOrderSummary>(`/api/payments/orders/${encodeURIComponent(orderId)}/refresh`, {
+      method: "POST",
+    }),
+  listAdminPaymentOrders: (status: "all" | FulfillmentStatus = "all") =>
+    request<AdminPaymentOrderItem[]>(
+      `/api/admin/payments/orders?fulfillment_status=${encodeURIComponent(status)}`,
+      { cache: "no-store" }
+    ),
+  reconcileAdminPaymentOrder: (orderId: string) =>
+    request<AdminPaymentOrderItem>(`/api/admin/payments/orders/${encodeURIComponent(orderId)}/reconcile`, {
+      method: "POST",
+    }),
   getCapabilities: () => request<ServerCapabilities>("/api/settings/capabilities", { cache: "no-store" }),
   updateSettings: (
     payload: Pick<
