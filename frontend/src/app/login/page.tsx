@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowRight, Eye, EyeOff, Loader2, Lock, Mail, User, UserPlus } from "lucide-react";
+import { ArrowLeft, ArrowRight, Eye, EyeOff, Loader2, Lock, Mail, User, UserPlus } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import type { PublicBranding } from "@/types";
 
@@ -184,6 +185,15 @@ function LoginFormContent() {
         style={{ backgroundImage: 'url("/images/vedic-login-background.jpg?v=2")' }}
         aria-hidden="true"
       />
+
+      {/* Top-left Back to Landing Page button */}
+      <Link
+        href="/"
+        className="absolute left-3 top-3 z-20 inline-flex items-center gap-1.5 rounded-xl border-[1.5px] border-amber-500/80 bg-white/75 px-3.5 py-2 text-xs font-bold text-[#701414] shadow-sm backdrop-blur-md transition hover:border-[#701414]/60 hover:bg-white sm:left-6 sm:top-6 sm:text-sm"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        Back
+      </Link>
 
       {/* Centered Login Card: matches Dashboard frosted glass card styling */}
       <main className="relative z-10 w-full max-w-[600px]">

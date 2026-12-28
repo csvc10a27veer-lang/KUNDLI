@@ -11,7 +11,6 @@ import {
   LayoutDashboard,
   LogOut,
   Mail,
-  MapPin,
   Menu,
   Phone,
   Settings as SettingsIcon,
@@ -20,33 +19,6 @@ import {
 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import type { AccountType, OrganizationSettings, UserPublic } from "@/types";
-
-type FooterDocKey = "privacy" | "terms" | "help";
-
-const FOOTER_DOC_CONTENT: Record<FooterDocKey, { title: string; body: string[] }> = {
-  privacy: {
-    title: "Privacy Policy",
-    body: [
-      "Birth dates, times, locations, and generated Kundli PDFs are stored strictly for authorized staff workflows of Vedic Jyotish Sansthan Prayagraj.",
-      "Staff sessions are protected via HttpOnly cookies and automatically expire after inactivity. Temporary unsaved previews are purged automatically.",
-    ],
-  },
-  terms: {
-    title: "Terms & Conditions",
-    body: [
-      "This portal is restricted to authorized staff of Vedic Jyotish Sansthan Prayagraj for deterministic Kundli calculation, archival, and client PDF delivery.",
-      "Astrological outputs follow the active organization calculation profile configured in Settings.",
-    ],
-  },
-  help: {
-    title: "Staff Portal Help",
-    body: [
-      "1. Enter full name, gender, birth date, birth time (or mark unknown/approximate), and select a birth place from search.",
-      "2. Click Generate Kundli to preview the A4 PDF report, then Save Kundli to archive it or share via WhatsApp.",
-      "3. Administrators can update organization logo, contact details, and calculation conventions under Settings.",
-    ],
-  },
-};
 
 interface AppShellProps {
   children: (ctx: {
@@ -74,7 +46,6 @@ export function AppShell({ children }: AppShellProps) {
   const [orgSettings, setOrgSettings] = useState<OrganizationSettings | null>(() => cachedOrgSettings);
   const [expiresAt, setExpiresAt] = useState<Date | null>(() => cachedExpiresAt);
   const [loading, setLoading] = useState(() => !(cachedUser && cachedOrgSettings));
-  const [activeFooterDoc, setActiveFooterDoc] = useState<FooterDocKey | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -210,9 +181,6 @@ export function AppShell({ children }: AppShellProps) {
   const logoSrc = orgSettings.has_logo
     ? `/api/settings/logo?t=${encodeURIComponent(orgSettings.updated_at || "1")}`
     : "/images/vjsp-logo.png?v=2";
-  const footerAddress = orgSettings.address?.trim() || "Prayagraj, Uttar Pradesh, India";
-  const footerEmail = orgSettings.email?.trim() || "support@vjsp.org";
-  const footerPhone = orgSettings.phone?.trim() || "+91 98765 43210";
 
   return (
     <div
@@ -533,73 +501,65 @@ export function AppShell({ children }: AppShellProps) {
 
           {/* Mobile: two-column row inside arch + centered legal row | Desktop: single horizontal row */}
           <div className="flex flex-col items-center gap-1.5 text-xs md:flex-row md:items-center md:justify-between md:gap-4 md:pl-48 lg:pl-56">
-            <div className="flex w-full items-center justify-between gap-3 md:w-auto md:flex-nowrap md:justify-start md:gap-5">
-              <div className="flex min-w-0 flex-1 items-center gap-2.5 md:flex-initial">
-                <MapPin className="h-5 w-5 shrink-0 text-[#E5B95C] md:h-4 md:w-4" />
-                <div className="min-w-0">
-                  <div className="font-semibold leading-snug text-white">
-                    {orgSettings.organization_name}
-                  </div>
-                  <div className="text-[11px] leading-snug text-amber-100/80">
-                    {footerAddress}
-                  </div>
-                </div>
+            <div className="flex w-full flex-col items-center gap-1.5 text-center md:w-auto md:flex-row md:flex-nowrap md:items-center md:justify-start md:gap-5 md:text-left">
+              <div className="font-semibold text-[#F3D37A]">
+                Developed by Fourise Software Solutions Pvt. Ltd.
               </div>
 
               <div
-                className="h-9 w-px shrink-0 bg-gradient-to-b from-transparent via-[#E5B95C]/75 to-transparent md:h-6"
+                className="hidden h-6 w-px shrink-0 bg-gradient-to-b from-transparent via-[#E5B95C]/75 to-transparent md:block"
                 aria-hidden="true"
               />
 
-              <div className="flex shrink-0 flex-col items-start gap-1 text-[11px] sm:text-xs md:flex-row md:items-center md:gap-5">
+              <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] sm:text-xs md:flex-nowrap md:justify-start md:gap-5">
                 <a
-                  href={`mailto:${footerEmail}`}
+                  href="mailto:info@fouriseindia.com"
                   className="inline-flex items-center gap-1.5 whitespace-nowrap text-amber-100/95 transition hover:text-[#F3D37A] sm:gap-2"
                 >
                   <Mail className="h-4 w-4 shrink-0 text-[#E5B95C]" />
-                  <span>{footerEmail}</span>
+                  <span>info@fouriseindia.com</span>
                 </a>
 
                 <div className="hidden h-6 w-px bg-[#E5B95C]/45 md:block" aria-hidden="true" />
 
-                <a
-                  href={`tel:${footerPhone.replace(/[^+\d]/g, "")}`}
-                  className="inline-flex items-center gap-1.5 whitespace-nowrap text-amber-100/95 transition hover:text-[#F3D37A] sm:gap-2"
-                >
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-amber-100/95 sm:gap-2">
                   <Phone className="h-4 w-4 shrink-0 text-[#E5B95C]" />
-                  <span>{footerPhone}</span>
-                </a>
+                  <a href="tel:02045093482" className="transition hover:text-[#F3D37A]">
+                    020-45093482
+                  </a>
+                  <span className="text-[#E5B95C]/60">/</span>
+                  <a href="tel:+919527605805" className="transition hover:text-[#F3D37A]">
+                    9527605805
+                  </a>
+                </span>
               </div>
             </div>
 
             <div className="flex w-full flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-amber-100/90 md:w-auto md:justify-end md:whitespace-nowrap">
-              <button
-                type="button"
-                onClick={() => setActiveFooterDoc("privacy")}
+              <Link
+                href="/privacy"
                 className="transition hover:text-[#F3D37A]"
               >
                 Privacy Policy
-              </button>
+              </Link>
               <span className="text-[#E5B95C]/45" aria-hidden="true">
                 |
               </span>
-              <button
-                type="button"
-                onClick={() => setActiveFooterDoc("terms")}
+              <Link
+                href="/terms"
                 className="transition hover:text-[#F3D37A]"
               >
                 Terms &amp; Conditions
-              </button>
+              </Link>
               <span className="text-[#E5B95C]/45" aria-hidden="true">
                 |
               </span>
-              <button
-                type="button"
-                onClick={() => setActiveFooterDoc("help")}
+              <Link
+                href="/refund-policy"
                 className="transition hover:text-[#F3D37A]"
               >
-                Help
-              </button>
+                Refund &amp; Cancellation Policy
+              </Link>
             </div>
           </div>
 
@@ -798,48 +758,6 @@ export function AppShell({ children }: AppShellProps) {
         </div>
       )}
 
-      {activeFooterDoc && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="footer-doc-title"
-          onClick={() => setActiveFooterDoc(null)}
-        >
-          <div
-            className="w-full max-w-md rounded-2xl border border-stone-200 bg-white p-6 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-stone-100 pb-3">
-              <h2 id="footer-doc-title" className="text-base font-bold text-stone-900">
-                {FOOTER_DOC_CONTENT[activeFooterDoc].title}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setActiveFooterDoc(null)}
-                aria-label="Close dialog"
-                className="rounded-lg p-1 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="mt-4 space-y-2.5 text-sm leading-relaxed text-stone-600">
-              {FOOTER_DOC_CONTENT[activeFooterDoc].body.map((para, idx) => (
-                <p key={idx}>{para}</p>
-              ))}
-            </div>
-            <div className="mt-5 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setActiveFooterDoc(null)}
-                className="rounded-lg bg-[#5F1218] px-4 py-2 text-xs font-semibold text-white hover:bg-[#430A0E]"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
       {signOutConfirmOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/50 p-4 backdrop-blur-xs"
