@@ -13,6 +13,7 @@ import {
   Clock,
   Download,
   ExternalLink,
+  FileText,
   Languages,
   MapPin,
   RefreshCw,
@@ -1111,7 +1112,40 @@ export function KundliWorkspace({ user, orgSettings }: KundliWorkspaceProps) {
             </div>
           </div>
 
-          <div className="overflow-hidden rounded-xl border border-stone-200 bg-stone-100">
+          {/* Mobile-friendly PDF viewer card (mobile browsers don't reliably render PDF iframes) */}
+          <div className="rounded-xl border border-amber-300/80 bg-gradient-to-b from-[#FFFDF7] to-[#FAF3E3] p-5 text-center md:hidden">
+            <FileText className="mx-auto h-10 w-10 text-[#7C2D12]" />
+            <h3 className="mt-2.5 text-base font-bold text-[#480D0D]">
+              Kundli PDF Ready
+            </h3>
+            <p className="mt-1 text-xs text-stone-600">
+              {generated.person_name} • {activeFilename}
+            </p>
+            <p className="mt-2 text-xs text-stone-500">
+              Tap below to view all pages in full screen or download to your device.
+            </p>
+            <div className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+              <a
+                href={activePdfUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#5F1218] px-4 py-2.5 text-sm font-semibold text-[#F3D37A] shadow-sm transition hover:bg-[#430A0E]"
+              >
+                <ExternalLink className="h-4 w-4" />
+                Open Full PDF
+              </a>
+              <a
+                href={`${activePdfUrl}?download=true`}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-500/70 bg-white px-4 py-2.5 text-sm font-semibold text-[#480D0D] transition hover:bg-amber-50"
+              >
+                <Download className="h-4 w-4" />
+                Download PDF
+              </a>
+            </div>
+          </div>
+
+          {/* Desktop inline PDF preview */}
+          <div className="hidden overflow-hidden rounded-xl border border-stone-200 bg-stone-100 md:block">
             <iframe
               key={activePdfUrl}
               src={activePdfUrl}

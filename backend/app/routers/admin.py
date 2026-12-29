@@ -586,6 +586,7 @@ def _serialize_plan(doc: dict) -> PlanItem:
         kundlis_per_year=int(
             doc.get("kundlis_per_year", 500 if slug == "personal" else 2500 if slug == "business" else 0)
         ),
+        is_unlimited=bool(doc.get("is_unlimited", False)),
         updated_at=_as_utc(doc.get("updated_at")),
     )
 
@@ -632,6 +633,8 @@ async def update_plan(
         updates["kundlis_per_month"] = int(payload.kundlis_per_month)
     if payload.kundlis_per_year is not None:
         updates["kundlis_per_year"] = int(payload.kundlis_per_year)
+    if payload.is_unlimited is not None:
+        updates["is_unlimited"] = bool(payload.is_unlimited)
 
     updated = await db["plans"].find_one_and_update(
         filt,

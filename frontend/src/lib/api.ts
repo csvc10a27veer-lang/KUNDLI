@@ -95,6 +95,7 @@ export const api = {
     }),
 
   getSettings: () => request<OrganizationSettings>("/api/settings", { cache: "no-store" }),
+  listPublicPlans: () => request<PlanItem[]>("/api/settings/plans/public", { cache: "no-store" }),
   listPlans: () => request<PlanItem[]>("/api/settings/plans", { cache: "no-store" }),
   getMyMembership: () => request<MyMembershipResponse>("/api/payments/my-membership", { cache: "no-store" }),
   createPaymentOrder: (payload: {
@@ -298,6 +299,7 @@ export const api = {
       kundlis_per_day?: number;
       kundlis_per_month?: number;
       kundlis_per_year?: number;
+      is_unlimited?: boolean;
     }
   ) =>
     request<PlanItem>(`/api/admin/plans/${encodeURIComponent(planId)}`, {

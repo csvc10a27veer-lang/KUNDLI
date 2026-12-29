@@ -24,7 +24,30 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { REPORT_LANGUAGES } from "@/lib/languages";
-import type { PublicBranding } from "@/types";
+import type { PlanItem, PublicBranding } from "@/types";
+
+const HERO_QUOTES = [
+  {
+    headline: "Preserve Every Birth Chart in a Timeless Digital Archive",
+    subtext:
+      "Customize your Sansthan logo, Hindi & English headings, colors, and calculation rules while keeping every family and client Kundli searchable and secure.",
+  },
+  {
+    headline: "Authentic Vedic Kundli Studio for Jyotish Scholars & Institutions",
+    subtext:
+      "Calculate Lagna, Navamsha, Planetary Degrees, Panchang, and Vimshottari Dasha with precision ephemeris math—and export print-ready branded A4 PDFs in 12 Indian languages.",
+  },
+  {
+    headline: "Sacred Precision Meets Modern Janam Kundli Publishing",
+    subtext:
+      "From North-Indian diamond charts to detailed Vimshottari Mahadasha timelines, every chart is computed deterministically and formatted with timeless elegance.",
+  },
+  {
+    headline: "Accurate Planetary Math & Branded Reports in 12 Indian Languages",
+    subtext:
+      "Generate crisp Devanagari, Gujarati, Bengali, Tamil, Telugu, Kannada, Malayalam, Punjabi, Odia, Marathi, Sanskrit, and English reports in one click.",
+  },
+];
 
 function GoldLotus({ className }: { className?: string }) {
   return (
@@ -180,9 +203,31 @@ export function LandingPage() {
     logo_shape: "circle",
   });
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [publicPlans, setPublicPlans] = useState<PlanItem[]>([]);
+  const [planBilling, setPlanBilling] = useState<"monthly" | "yearly">("monthly");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [kundliMenuOpen, setKundliMenuOpen] = useState(false);
+  const [heroQuoteIdx, setHeroQuoteIdx] = useState(0);
   const [authPromptTarget, setAuthPromptTarget] = useState<{ label: string; href: string } | null>(null);
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      setHeroQuoteIdx((prev) => (prev + 1) % HERO_QUOTES.length);
+    }, 4800);
+    return () => clearInterval(id);
+  }, []);
+
+  const handleScrollToPlans = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+    setMobileNavOpen(false);
+    setKundliMenuOpen(false);
+    const el = document.getElementById("tiers");
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else {
+      window.location.hash = "tiers";
+    }
+  };
 
   const handleKundliNavClick = (label: string, href: string) => {
     setKundliMenuOpen(false);
@@ -200,6 +245,13 @@ export function LandingPage() {
       .getPublicBranding()
       .then((data) => {
         if (active) setBranding(data);
+      })
+      .catch(() => { });
+
+    api
+      .listPublicPlans()
+      .then((list) => {
+        if (active) setPublicPlans(list);
       })
       .catch(() => { });
 
@@ -242,12 +294,12 @@ export function LandingPage() {
         aria-hidden="true"
       />
       <div
-        className="pointer-events-none fixed inset-0 -z-20 bg-cover bg-center bg-no-repeat opacity-65"
-        style={{ backgroundImage: 'url("/images/vedic-login-background.jpg?v=2")' }}
+        className="pointer-events-none fixed inset-0 -z-20 bg-cover bg-center bg-no-repeat"
+        style={{ backgroundImage: 'url("/images/landing-bg.jpg?v=6")' }}
         aria-hidden="true"
       />
       <div
-        className="pointer-events-none fixed inset-0 -z-10 bg-gradient-to-b from-[#FFFDF8]/30 via-[#FFF8EA]/25 to-[#FAF1DD]/45"
+        className="pointer-events-none fixed inset-0 -z-10 bg-gradient-to-b from-[#FFFDF8]/15 via-[#FFF8EA]/12 to-[#FAF1DD]/30"
         aria-hidden="true"
       />
       {/* Cream & Gold Curved Header with Centered Lotus Notch */}
@@ -283,11 +335,10 @@ export function LandingPage() {
               <img
                 src={logoSrc}
                 alt={branding.organization_name}
-                className={`h-11 w-11 shrink-0 border border-[#D8A84E]/80 bg-white/95 p-0.5 shadow-xs transition-transform group-hover:scale-105 sm:h-12 sm:w-12 ${
-                  branding.logo_shape === "square"
-                    ? "rounded-xl object-cover"
-                    : "rounded-full object-contain"
-                }`}
+                className={`h-11 w-11 shrink-0 border border-[#D8A84E]/80 bg-white/95 p-0.5 shadow-xs transition-transform group-hover:scale-105 sm:h-12 sm:w-12 ${branding.logo_shape === "square"
+                  ? "rounded-xl object-cover"
+                  : "rounded-full object-contain"
+                  }`}
               />
               <div className="min-w-0">
                 <span
@@ -342,6 +393,7 @@ export function LandingPage() {
 
               <a
                 href="#tiers"
+                onClick={handleScrollToPlans}
                 className="group relative py-1 transition hover:text-[#8E1C24]"
               >
                 <span>Plans</span>
@@ -419,7 +471,7 @@ export function LandingPage() {
                 </button>
                 <a
                   href="#tiers"
-                  onClick={() => setMobileNavOpen(false)}
+                  onClick={handleScrollToPlans}
                   className="rounded-lg px-3 py-2 hover:bg-[#FAF1DC]"
                 >
                   Plans
@@ -524,69 +576,83 @@ export function LandingPage() {
         <section className="relative border-b border-[#E5B95C]/45">
 
           <div className="mx-auto grid max-w-[1360px] grid-cols-1 items-center gap-10 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-12 lg:gap-12 lg:px-8 lg:py-20">
-            {/* Left Copy + CTAs */}
-            <div className="space-y-6 lg:col-span-7">
-              <div className="space-y-3">
-                <h1
-                  className="text-3xl font-bold leading-tight tracking-tight text-[#480D0D] sm:text-4xl lg:text-[46px] lg:leading-[1.14]"
-                  style={{ fontFamily: "var(--font-cinzel), Georgia, serif" }}
-                >
-                  Authentic Vedic Kundli Studio for Jyotish Scholars &amp; Institutions
-                </h1>
-                <p className="max-w-2xl text-base leading-relaxed text-stone-700 sm:text-lg">
-                  Calculate Lagna, Navamsha, Planetary Degrees, Panchang, and Vimshottari Dasha
-                  with precision ephemeris math—and export print-ready branded A4 PDFs in 12 Indian
-                  languages.
-                </p>
-              </div>
+            {/* Left Copy + CTAs balanced between temple and zodiac wheel */}
+            <div className="lg:col-span-7 lg:pl-10 xl:pl-16">
+              <div className="relative space-y-6">
+                <div className="space-y-4">
+                  <div className="min-h-[96px] sm:min-h-[108px] lg:min-h-[118px]">
+                    <h1
+                      key={heroQuoteIdx}
+                      className="text-3xl font-bold leading-tight tracking-tight text-[#480D0D] drop-shadow-[0_1px_1px_rgba(255,255,255,0.65)] sm:text-4xl lg:text-[44px] lg:leading-[1.16]"
+                      style={{ fontFamily: "var(--font-cinzel), Georgia, serif" }}
+                    >
+                      {HERO_QUOTES[heroQuoteIdx].headline.split(" ").map((word, wIdx) => (
+                        <span
+                          key={`${heroQuoteIdx}-${wIdx}-${word}`}
+                          className="hero-word-flip mr-[0.28em]"
+                          style={{ animationDelay: `${wIdx * 55}ms` }}
+                        >
+                          {word}
+                        </span>
+                      ))}
+                    </h1>
+                  </div>
 
-              <div className="flex flex-wrap items-center gap-3.5 pt-1">
-                {isAuthenticated ? (
-                  <Link
-                    href="/dashboard"
-                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#5F1218] via-[#7A1820] to-[#5F1218] px-6 py-3.5 text-sm font-bold text-white shadow-md transition hover:brightness-110 sm:text-base"
+                  <p
+                    key={`sub-${heroQuoteIdx}`}
+                    className="max-w-2xl text-base leading-relaxed text-stone-800 drop-shadow-[0_1px_1px_rgba(255,255,255,0.65)] transition-opacity duration-500 sm:text-lg"
                   >
-                    <LayoutDashboard className="h-4 w-4 text-[#F3D37A]" />
-                    Go to Kundli Workspace
-                    <ArrowRight className="h-4 w-4" />
-                  </Link>
-                ) : (
-                  <>
+                    {HERO_QUOTES[heroQuoteIdx].subtext}
+                  </p>
+
+                  {/* Subtle quote selector dots */}
+                  <div className="flex items-center gap-2 pt-0.5" role="tablist" aria-label="Featured quotes">
+                    {HERO_QUOTES.map((q, idx) => (
+                      <button
+                        key={q.headline}
+                        type="button"
+                        role="tab"
+                        aria-selected={idx === heroQuoteIdx}
+                        aria-label={`Show quote ${idx + 1}`}
+                        onClick={() => setHeroQuoteIdx(idx)}
+                        className={`h-2 rounded-full transition-all duration-300 ${idx === heroQuoteIdx
+                          ? "w-7 bg-[#5F1218]"
+                          : "w-2 bg-[#C9962B]/55 hover:bg-[#C9962B]/85"
+                          }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3.5 pt-1">
+                  {isAuthenticated ? (
                     <Link
-                      href="/login?mode=register"
+                      href="/dashboard"
                       className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#5F1218] via-[#7A1820] to-[#5F1218] px-6 py-3.5 text-sm font-bold text-white shadow-md transition hover:brightness-110 sm:text-base"
                     >
-                      <UserPlus className="h-4 w-4 text-[#F3D37A]" />
-                      Create Free Account
+                      <LayoutDashboard className="h-4 w-4 text-[#F3D37A]" />
+                      Go to Kundli Workspace
                       <ArrowRight className="h-4 w-4" />
                     </Link>
-                    <Link
-                      href="/login"
-                      className="inline-flex items-center gap-2 rounded-xl border-[1.5px] border-[#C58F28] bg-white/55 px-6 py-3.5 text-sm font-bold text-[#5F1218] shadow-xs backdrop-blur-md transition hover:bg-white/75 sm:text-base"
-                    >
-                      Sign In to Portal
-                    </Link>
-                  </>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 pt-2 text-xs font-medium text-[#5F1218] sm:flex sm:flex-wrap sm:gap-5 sm:text-sm">
-                <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#B45309]" />
-                  JPL DE421 Ephemeris
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#B45309]" />
-                  12 Native Scripts
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#B45309]" />
-                  Custom Branded A4 PDF
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#B45309]" />
-                  Secure Cloud Archive
-                </span>
+                  ) : (
+                    <>
+                      <Link
+                        href="/login?mode=register"
+                        className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#5F1218] via-[#7A1820] to-[#5F1218] px-6 py-3.5 text-sm font-bold text-white shadow-[0_8px_20px_rgba(95,18,24,0.22)] transition hover:brightness-110 sm:text-base"
+                      >
+                        <UserPlus className="h-4 w-4 text-[#F3D37A]" />
+                        Create Free Account
+                        <ArrowRight className="h-4 w-4" />
+                      </Link>
+                      <Link
+                        href="/login"
+                        className="inline-flex items-center gap-2 rounded-xl border-[1.5px] border-[#C58F28] bg-white/80 px-6 py-3.5 text-sm font-bold text-[#5F1218] shadow-sm transition hover:bg-white sm:text-base"
+                      >
+                        Sign In to Portal
+                      </Link>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
           </div>
@@ -713,47 +779,162 @@ export function LandingPage() {
                 Choose a Plan That Fits Your Practice
               </h2>
               <p className="mt-2 text-sm text-stone-600 sm:text-base">
-                Start free today and view live monthly or yearly limits inside the portal after
-                sign-in.
+                Start free today or pick a one-time monthly or yearly plan directly from the portal.
               </p>
+
+              <div
+                className="mt-5 inline-flex rounded-xl border border-[#D4A23A]/70 bg-white/80 p-1 shadow-sm"
+                role="group"
+                aria-label="Plan billing cycle"
+              >
+                <button
+                  type="button"
+                  onClick={() => setPlanBilling("monthly")}
+                  className={`rounded-lg px-4 py-1.5 text-sm font-semibold transition ${planBilling === "monthly"
+                    ? "bg-[#5F1218] text-[#F3D37A] shadow-sm"
+                    : "text-stone-700 hover:text-[#480D0D]"
+                    }`}
+                >
+                  Monthly (30 days)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPlanBilling("yearly")}
+                  className={`rounded-lg px-4 py-1.5 text-sm font-semibold transition ${planBilling === "yearly"
+                    ? "bg-[#5F1218] text-[#F3D37A] shadow-sm"
+                    : "text-stone-700 hover:text-[#480D0D]"
+                    }`}
+                >
+                  Yearly (365 days)
+                </button>
+              </div>
             </div>
 
             <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-3">
-              {PLAN_TIERS.map((tier) => (
-                <div
-                  key={tier.badge}
-                  className="flex flex-col justify-between rounded-2xl border-2 border-[#D4A23A]/80 bg-gradient-to-b from-[#FFFBF0] via-[#FDF3D8] to-[#F7E4B0] p-6 text-stone-800 shadow-[0_8px_24px_rgba(180,120,20,0.12)] backdrop-blur-md"
-                >
-                  <div>
-                    <span className="inline-block rounded-full border border-[#C9962B]/60 bg-[#F3D37A] px-3 py-0.5 text-xs font-bold uppercase tracking-wider text-[#3B0D11]">
-                      {tier.badge}
-                    </span>
-                    <h3 className="mt-3 text-lg font-bold text-[#480D0D]">
-                      {tier.name}
-                    </h3>
-                    <p className="mt-1 text-xs text-stone-700 sm:text-sm">
-                      {tier.subtitle}
-                    </p>
+              {publicPlans.length > 0
+                ? publicPlans.map((plan) => {
+                  const isFree = plan.slug === "free";
+                  const badgeLabel =
+                    plan.slug === "business"
+                      ? "PREMIUM"
+                      : plan.slug === "personal"
+                        ? "BASIC"
+                        : "FREE";
+                  const price =
+                    planBilling === "yearly" ? plan.yearly_price : plan.monthly_price;
+                  const formattedPrice = `₹${Number.isInteger(price) ? price.toLocaleString("en-IN") : price.toFixed(2)
+                    }`;
+                  const targetHref = isAuthenticated
+                    ? "/plans"
+                    : `/login?mode=register&next=${encodeURIComponent("/plans")}`;
+                  const points = isFree
+                    ? [
+                      `${plan.free_kundli_limit} free Kundli${plan.free_kundli_limit === 1 ? "" : "s"} included`,
+                      plan.per_kundli_price > 0
+                        ? `₹${plan.per_kundli_price} per additional Kundli`
+                        : "Starter access to Kundli studio",
+                      "Multi-language Vedic PDF reports",
+                    ]
+                    : plan.is_unlimited
+                      ? [
+                        "Unlimited Kundlis per day",
+                        "Unlimited Kundlis per month & year",
+                        "Multi-language Vedic PDF reports & archive",
+                      ]
+                      : [
+                        `${plan.kundlis_per_day} Kundlis per day`,
+                        `${plan.kundlis_per_month} Kundlis per month`,
+                        `${plan.kundlis_per_year} Kundlis per year`,
+                      ];
 
-                    <ul className="mt-5 space-y-2.5 text-sm">
-                      {tier.points.map((point) => (
-                        <li key={point} className="flex items-start gap-2">
-                          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#9A6309]" />
-                          <span>{point}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
+                  return (
+                    <div
+                      key={plan.id}
+                      className="flex flex-col justify-between rounded-2xl border-2 border-[#D4A23A]/80 bg-gradient-to-b from-[#FFFBF0] via-[#FDF3D8] to-[#F7E4B0] p-6 text-stone-800 shadow-[0_8px_24px_rgba(180,120,20,0.12)] backdrop-blur-md"
+                    >
+                      <div>
+                        <span className="inline-block rounded-full border border-[#C9962B]/60 bg-[#F3D37A] px-3 py-0.5 text-xs font-bold uppercase tracking-wider text-[#3B0D11]">
+                          {badgeLabel}
+                        </span>
+                        <h3 className="mt-3 text-lg font-bold text-[#480D0D]">
+                          {plan.name}
+                        </h3>
+                        <div className="mt-2 border-b border-[#D4A23A]/40 pb-3">
+                          {isFree ? (
+                            <div className="text-3xl font-bold text-[#480D0D]">Free</div>
+                          ) : (
+                            <div className="flex items-baseline gap-1.5">
+                              <span className="text-3xl font-bold text-[#480D0D]">
+                                {formattedPrice}
+                              </span>
+                              <span className="text-xs font-semibold text-stone-700">
+                                / {planBilling === "yearly" ? "365 days" : "30 days"}
+                              </span>
+                            </div>
+                          )}
+                        </div>
 
-                  <Link
-                    href={tier.href}
-                    className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#5F1218] px-4 py-2.5 text-sm font-bold text-[#F3D37A] transition hover:bg-[#430A0E]"
+                        <ul className="mt-4 space-y-2.5 text-sm">
+                          {points.map((point) => (
+                            <li key={point} className="flex items-start gap-2">
+                              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#9A6309]" />
+                              <span>{point}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+
+                      <Link
+                        href={targetHref}
+                        className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#5F1218] px-4 py-2.5 text-sm font-bold text-[#F3D37A] transition hover:bg-[#430A0E]"
+                      >
+                        {isFree
+                          ? isAuthenticated
+                            ? "Open Dashboard"
+                            : "Start Free"
+                          : isAuthenticated
+                            ? "View & Enroll"
+                            : "Sign In to Enroll"}
+                        <ArrowRight className="h-4 w-4" />
+                      </Link>
+                    </div>
+                  );
+                })
+                : PLAN_TIERS.map((tier) => (
+                  <div
+                    key={tier.badge}
+                    className="flex flex-col justify-between rounded-2xl border-2 border-[#D4A23A]/80 bg-gradient-to-b from-[#FFFBF0] via-[#FDF3D8] to-[#F7E4B0] p-6 text-stone-800 shadow-[0_8px_24px_rgba(180,120,20,0.12)] backdrop-blur-md"
                   >
-                    {tier.cta}
-                    <ArrowRight className="h-4 w-4" />
-                  </Link>
-                </div>
-              ))}
+                    <div>
+                      <span className="inline-block rounded-full border border-[#C9962B]/60 bg-[#F3D37A] px-3 py-0.5 text-xs font-bold uppercase tracking-wider text-[#3B0D11]">
+                        {tier.badge}
+                      </span>
+                      <h3 className="mt-3 text-lg font-bold text-[#480D0D]">
+                        {tier.name}
+                      </h3>
+                      <p className="mt-1 text-xs text-stone-700 sm:text-sm">
+                        {tier.subtitle}
+                      </p>
+
+                      <ul className="mt-5 space-y-2.5 text-sm">
+                        {tier.points.map((point) => (
+                          <li key={point} className="flex items-start gap-2">
+                            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#9A6309]" />
+                            <span>{point}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <Link
+                      href={tier.href}
+                      className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#5F1218] px-4 py-2.5 text-sm font-bold text-[#F3D37A] transition hover:bg-[#430A0E]"
+                    >
+                      {tier.cta}
+                      <ArrowRight className="h-4 w-4" />
+                    </Link>
+                  </div>
+                ))}
             </div>
           </div>
         </section>

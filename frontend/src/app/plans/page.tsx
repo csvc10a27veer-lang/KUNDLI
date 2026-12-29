@@ -403,6 +403,21 @@ function PlansContent({ user }: { user: UserPublic }) {
                           </span>
                         </li>
                       </>
+                    ) : plan.is_unlimited ? (
+                      <>
+                        <li className="flex items-center gap-2">
+                          <Check className="h-4 w-4 shrink-0 text-emerald-700" />
+                          <span>
+                            <strong className="text-stone-900">Unlimited</strong> Kundlis per day
+                          </span>
+                        </li>
+                        <li className="flex items-center gap-2">
+                          <Check className="h-4 w-4 shrink-0 text-emerald-700" />
+                          <span>
+                            <strong className="text-stone-900">Unlimited</strong> Kundlis per month &amp; year
+                          </span>
+                        </li>
+                      </>
                     ) : (
                       <>
                         <li className="flex items-center gap-2">

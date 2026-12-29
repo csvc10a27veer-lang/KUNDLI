@@ -72,6 +72,7 @@ class PlanItem(BaseModel):
     kundlis_per_day: int = 0
     kundlis_per_month: int = 0
     kundlis_per_year: int = 0
+    is_unlimited: bool = False
     updated_at: datetime | None = None
 
 
@@ -84,6 +85,7 @@ class UpdatePlanRequest(BaseModel):
     kundlis_per_day: int | None = Field(default=None, ge=0)
     kundlis_per_month: int | None = Field(default=None, ge=0)
     kundlis_per_year: int | None = Field(default=None, ge=0)
+    is_unlimited: bool | None = None
 
 
 class CouponItem(BaseModel):

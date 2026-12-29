@@ -108,6 +108,15 @@ async def get_server_capabilities(
     }
 
 
+@router.get("/plans/public", response_model=list[PlanItem])
+async def get_public_plans(db: AsyncDatabase = Depends(_db_dep)):
+    """Return non-sensitive public membership plans for the landing page."""
+    from app.routers.admin import _serialize_plan, ensure_default_plans
+
+    docs = await ensure_default_plans(db)
+    return [_serialize_plan(doc) for doc in docs]
+
+
 @router.get("/plans", response_model=list[PlanItem])
 async def get_available_plans(
     _: UserPublic = Depends(get_current_user),

@@ -277,6 +277,7 @@ export interface PlanItem {
   kundlis_per_day: number;
   kundlis_per_month: number;
   kundlis_per_year: number;
+  is_unlimited?: boolean;
   updated_at?: string | null;
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, CreditCard, Loader2, Save } from "lucide-react";
+import { CheckCircle2, CreditCard, Infinity as InfinityIcon, Loader2, Save } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
 import { api, ApiError } from "@/lib/api";
 import type { PlanItem } from "@/types";
@@ -15,6 +15,7 @@ interface EditablePlanState {
   kundlis_per_day: string;
   kundlis_per_month: string;
   kundlis_per_year: string;
+  is_unlimited: boolean;
 }
 
 function toDraft(p: PlanItem): EditablePlanState {
@@ -33,6 +34,7 @@ function toDraft(p: PlanItem): EditablePlanState {
     kundlis_per_year: String(
       p.kundlis_per_year ?? (p.slug === "personal" ? 500 : p.slug === "business" ? 2500 : 0)
     ),
+    is_unlimited: Boolean(p.is_unlimited),
   };
 }
 
@@ -104,7 +106,7 @@ function AdminPlansContent() {
       return;
     }
 
-    if (plan.slug === "personal" || plan.slug === "business") {
+    if ((plan.slug === "personal" || plan.slug === "business") && !draft.is_unlimited) {
       if (
         !/^\d+$/.test(draft.kundlis_per_day.trim()) ||
         !/^\d+$/.test(draft.kundlis_per_month.trim()) ||
@@ -129,6 +131,7 @@ function AdminPlansContent() {
         kundlis_per_day: kundlisPerDay,
         kundlis_per_month: kundlisPerMonth,
         kundlis_per_year: kundlisPerYear,
+        is_unlimited: plan.slug === "business" ? draft.is_unlimited : false,
       });
       setPlans((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
       setDrafts((prev) => ({
@@ -280,55 +283,84 @@ function AdminPlansContent() {
                       </div>
 
                       {(plan.slug === "personal" || plan.slug === "business") && (
-                        <div className="grid grid-cols-3 gap-2.5 pt-1">
-                          <div>
-                            <label className="block text-[11px] font-semibold text-stone-700">Kundlis / Day</label>
-                            <input
-                              type="number"
-                              min="0"
-                              step="1"
-                              value={draft.kundlis_per_day}
-                              onChange={(e) =>
+                        <div className="space-y-2.5 pt-1">
+                          {plan.slug === "business" && (
+                            <button
+                              type="button"
+                              onClick={() =>
                                 setDrafts((prev) => ({
                                   ...prev,
-                                  [plan.id]: { ...draft, kundlis_per_day: e.target.value },
+                                  [plan.id]: { ...draft, is_unlimited: !draft.is_unlimited },
                                 }))
                               }
-                              className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-2.5 py-2 text-sm text-stone-900 focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[11px] font-semibold text-stone-700">Kundlis / Month</label>
-                            <input
-                              type="number"
-                              min="0"
-                              step="1"
-                              value={draft.kundlis_per_month}
-                              onChange={(e) =>
-                                setDrafts((prev) => ({
-                                  ...prev,
-                                  [plan.id]: { ...draft, kundlis_per_month: e.target.value },
-                                }))
-                              }
-                              className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-2.5 py-2 text-sm text-stone-900 focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[11px] font-semibold text-stone-700">Kundlis / Year</label>
-                            <input
-                              type="number"
-                              min="0"
-                              step="1"
-                              value={draft.kundlis_per_year}
-                              onChange={(e) =>
-                                setDrafts((prev) => ({
-                                  ...prev,
-                                  [plan.id]: { ...draft, kundlis_per_year: e.target.value },
-                                }))
-                              }
-                              className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-2.5 py-2 text-sm text-stone-900 focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200"
-                            />
-                          </div>
+                              aria-pressed={draft.is_unlimited}
+                              className={`inline-flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                                draft.is_unlimited
+                                  ? "border-amber-600 bg-gradient-to-r from-[#5F1218] to-[#7C2D12] text-[#F3D37A] shadow-sm"
+                                  : "border-amber-300 bg-amber-50/70 text-[#480D0D] hover:bg-amber-100"
+                              }`}
+                            >
+                              <InfinityIcon className="h-4 w-4" />
+                              {draft.is_unlimited ? "Unlimited Enabled" : "Set Unlimited Kundlis"}
+                            </button>
+                          )}
+
+                          {plan.slug === "business" && draft.is_unlimited ? (
+                            <div className="rounded-xl border border-amber-300/80 bg-[#FFFBF0] px-3 py-2.5 text-center text-xs font-semibold text-[#5F1218]">
+                              Unlimited Kundlis (no daily, monthly, or yearly cap)
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-3 gap-2.5">
+                              <div>
+                                <label className="block text-[11px] font-semibold text-stone-700">Kundlis / Day</label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  value={draft.kundlis_per_day}
+                                  onChange={(e) =>
+                                    setDrafts((prev) => ({
+                                      ...prev,
+                                      [plan.id]: { ...draft, kundlis_per_day: e.target.value },
+                                    }))
+                                  }
+                                  className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-2.5 py-2 text-sm text-stone-900 focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold text-stone-700">Kundlis / Month</label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  value={draft.kundlis_per_month}
+                                  onChange={(e) =>
+                                    setDrafts((prev) => ({
+                                      ...prev,
+                                      [plan.id]: { ...draft, kundlis_per_month: e.target.value },
+                                    }))
+                                  }
+                                  className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-2.5 py-2 text-sm text-stone-900 focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold text-stone-700">Kundlis / Year</label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  value={draft.kundlis_per_year}
+                                  onChange={(e) =>
+                                    setDrafts((prev) => ({
+                                      ...prev,
+                                      [plan.id]: { ...draft, kundlis_per_year: e.target.value },
+                                    }))
+                                  }
+                                  className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-2.5 py-2 text-sm text-stone-900 focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200"
+                                />
+                              </div>
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
