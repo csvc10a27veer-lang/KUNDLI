@@ -405,19 +405,6 @@ export function LandingPage() {
           <div className="mx-auto grid max-w-[1360px] grid-cols-1 items-center gap-10 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-12 lg:gap-12 lg:px-8 lg:py-20">
             {/* Left Copy + CTAs */}
             <div className="space-y-6 lg:col-span-7">
-              <div className="inline-flex items-center gap-3 rounded-full border border-[#E5B95C]/70 bg-white/55 px-4 py-1.5 shadow-xs backdrop-blur-md">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/images/zodiac-logo.png"
-                  alt=""
-                  aria-hidden="true"
-                  className="h-6 w-6 rounded-full object-contain"
-                />
-                <span className="text-xs font-semibold tracking-wide text-[#701414] sm:text-sm">
-                  {hindiOrgName || branding.organization_name}
-                </span>
-              </div>
-
               <div className="space-y-3">
                 <h1
                   className="text-3xl font-bold leading-tight tracking-tight text-[#480D0D] sm:text-4xl lg:text-[46px] lg:leading-[1.14]"
@@ -487,11 +474,8 @@ export function LandingPage() {
         {/* Core Features */}
         <section id="features" className="mx-auto max-w-[1360px] px-4 py-14 sm:px-6 lg:px-8">
           <div className="mx-auto max-w-2xl text-center">
-            <span className="text-xs font-bold uppercase tracking-widest text-[#B45309]">
-              Portal Capabilities
-            </span>
             <h2
-              className="mt-2 text-2xl font-bold text-[#480D0D] sm:text-3xl"
+              className="text-2xl font-bold text-[#480D0D] sm:text-3xl"
               style={{ fontFamily: "var(--font-cinzel), Georgia, serif" }}
             >
               Everything Needed for Sacred &amp; Professional Kundli Work
@@ -617,45 +601,23 @@ export function LandingPage() {
               {PLAN_TIERS.map((tier) => (
                 <div
                   key={tier.badge}
-                  className={`flex flex-col justify-between rounded-2xl p-6 shadow-sm backdrop-blur-md ${
-                    tier.highlighted
-                      ? "border-2 border-[#C58F28] bg-gradient-to-b from-[#5F1218]/95 to-[#430A0E]/95 text-white"
-                      : "border border-[#E5B95C]/60 bg-white/55 text-stone-800"
-                  }`}
+                  className="flex flex-col justify-between rounded-2xl border-2 border-[#D4A23A]/80 bg-gradient-to-b from-[#FFFBF0] via-[#FDF3D8] to-[#F7E4B0] p-6 text-stone-800 shadow-[0_8px_24px_rgba(180,120,20,0.12)] backdrop-blur-md"
                 >
                   <div>
-                    <span
-                      className={`inline-block rounded-full px-3 py-0.5 text-xs font-bold uppercase tracking-wider ${
-                        tier.highlighted
-                          ? "bg-[#F3D37A] text-[#3B0D11]"
-                          : "border border-[#E5B95C]/60 bg-[#FAF4E4] text-[#701414]"
-                      }`}
-                    >
+                    <span className="inline-block rounded-full border border-[#C9962B]/60 bg-[#F3D37A] px-3 py-0.5 text-xs font-bold uppercase tracking-wider text-[#3B0D11]">
                       {tier.badge}
                     </span>
-                    <h3
-                      className={`mt-3 text-lg font-bold ${
-                        tier.highlighted ? "text-[#F3D37A]" : "text-[#480D0D]"
-                      }`}
-                    >
+                    <h3 className="mt-3 text-lg font-bold text-[#480D0D]">
                       {tier.name}
                     </h3>
-                    <p
-                      className={`mt-1 text-xs sm:text-sm ${
-                        tier.highlighted ? "text-amber-100/85" : "text-stone-600"
-                      }`}
-                    >
+                    <p className="mt-1 text-xs text-stone-700 sm:text-sm">
                       {tier.subtitle}
                     </p>
 
                     <ul className="mt-5 space-y-2.5 text-sm">
                       {tier.points.map((point) => (
                         <li key={point} className="flex items-start gap-2">
-                          <CheckCircle2
-                            className={`mt-0.5 h-4 w-4 shrink-0 ${
-                              tier.highlighted ? "text-[#F3D37A]" : "text-[#B45309]"
-                            }`}
-                          />
+                          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#9A6309]" />
                           <span>{point}</span>
                         </li>
                       ))}
@@ -664,11 +626,7 @@ export function LandingPage() {
 
                   <Link
                     href={tier.href}
-                    className={`mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition ${
-                      tier.highlighted
-                        ? "bg-[#F3D37A] text-[#3B0D11] hover:bg-[#F8E29D]"
-                        : "bg-[#5F1218] text-white hover:bg-[#430A0E]"
-                    }`}
+                    className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#5F1218] px-4 py-2.5 text-sm font-bold text-[#F3D37A] transition hover:bg-[#430A0E]"
                   >
                     {tier.cta}
                     <ArrowRight className="h-4 w-4" />
