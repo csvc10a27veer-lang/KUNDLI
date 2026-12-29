@@ -187,14 +187,14 @@ export function LandingPage() {
       .then((data) => {
         if (active) setBranding(data);
       })
-      .catch(() => {});
+      .catch(() => { });
 
     api
       .me()
       .then(() => {
         if (active) setIsAuthenticated(true);
       })
-      .catch(() => {});
+      .catch(() => { });
 
     return () => {
       active = false;
@@ -236,166 +236,265 @@ export function LandingPage() {
         className="pointer-events-none fixed inset-0 -z-10 bg-gradient-to-b from-[#FFFDF8]/30 via-[#FFF8EA]/25 to-[#FAF1DD]/45"
         aria-hidden="true"
       />
-      {/* Top Maroon & Gold Navigation Bar */}
-      <header
-        className="sticky top-0 z-40 overflow-hidden border-b-2 border-[#E5B95C]/90 text-white shadow-sm"
-        style={{
-          background:
-            "linear-gradient(90deg, #430A0E 0%, #5F1218 28%, #6D181E 50%, #5F1218 72%, #430A0E 100%)",
-        }}
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/images/corner-mandala.png"
-          alt=""
-          aria-hidden="true"
-          className="pointer-events-none absolute left-0 top-0 h-14 w-auto opacity-75 sm:h-16"
-        />
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/images/corner-mandala.png"
-          alt=""
-          aria-hidden="true"
-          className="pointer-events-none absolute right-0 top-0 h-14 w-auto -scale-x-100 opacity-75 sm:h-16"
-        />
+      {/* Cream & Gold Curved Header with Centered Lotus Notch */}
+      <header className="sticky top-0 z-40">
+        <div
+          className="relative overflow-hidden backdrop-blur-md"
+          style={{
+            background:
+              "linear-gradient(180deg, rgba(255, 251, 242, 0.96) 0%, rgba(252, 243, 224, 0.95) 65%, rgba(248, 235, 208, 0.94) 100%)",
+          }}
+        >
+          {/* Left & Right ornate mandala corner filigree */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/images/corner-mandala.png"
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none absolute left-0 top-0 h-16 w-auto opacity-75 sm:h-20"
+            style={{ filter: "sepia(0.55) hue-rotate(-25deg) saturate(1.7) brightness(0.72)" }}
+          />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/images/corner-mandala.png"
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none absolute right-0 top-0 h-16 w-auto -scale-x-100 opacity-75 sm:h-20"
+            style={{ filter: "sepia(0.55) hue-rotate(-25deg) saturate(1.7) brightness(0.72)" }}
+          />
 
-        <div className="relative z-10 mx-auto flex w-full max-w-[1360px] items-center justify-between gap-4 px-4 py-2 sm:px-6 lg:px-8">
-          <Link href="/" className="group flex min-w-0 items-center gap-3">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={logoSrc}
-              alt={branding.organization_name}
-              className={`h-11 w-11 shrink-0 drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)] transition-transform group-hover:scale-105 sm:h-12 sm:w-12 ${
-                branding.logo_shape === "square"
-                  ? "rounded-lg bg-white/95 object-cover"
-                  : "rounded-full object-contain"
-              }`}
-            />
-            <div className="min-w-0">
-              <span className="block truncate text-sm font-semibold tracking-tight text-white sm:text-base">
-                {branding.organization_name}
-              </span>
-              <span className="block truncate text-[11px] text-amber-200/85">
-                {branding.tagline || "Kundli Generation & Archive Portal"}
-              </span>
-            </div>
-          </Link>
-
-          <nav className="hidden items-center gap-6 text-sm font-medium text-amber-50/90 lg:flex" aria-label="Landing sections">
-            <a href="#features" className="transition hover:text-[#F3D37A]">
-              Features
-            </a>
-            <a href="#languages" className="transition hover:text-[#F3D37A]">
-              12 Languages
-            </a>
-            <a href="#workflow" className="transition hover:text-[#F3D37A]">
-              How It Works
-            </a>
-            <a href="#tiers" className="transition hover:text-[#F3D37A]">
-              Plans
-            </a>
-          </nav>
-
-          <div className="hidden items-center gap-2.5 lg:flex">
-            {isAuthenticated ? (
-              <Link
-                href="/dashboard"
-                className="inline-flex items-center gap-2 rounded-xl bg-[#F3D37A] px-4 py-2 text-sm font-bold text-[#3B0D11] shadow-sm transition hover:bg-[#F8E29D]"
-              >
-                <LayoutDashboard className="h-4 w-4" />
-                Open Dashboard
-              </Link>
-            ) : (
-              <>
-                <Link
-                  href="/login"
-                  className="inline-flex items-center rounded-xl border border-amber-200/45 bg-white/5 px-4 py-2 text-sm font-semibold text-amber-50 transition hover:border-amber-200/80 hover:bg-white/15"
+          <div className="relative z-10 mx-auto flex w-full max-w-[1360px] items-center justify-between gap-4 px-4 pt-2.5 pb-2 sm:px-6 lg:px-8">
+            <Link href="/" className="group flex min-w-0 items-center gap-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={logoSrc}
+                alt={branding.organization_name}
+                className={`h-11 w-11 shrink-0 border border-[#D8A84E]/80 bg-white/95 p-0.5 shadow-xs transition-transform group-hover:scale-105 sm:h-12 sm:w-12 ${
+                  branding.logo_shape === "square"
+                    ? "rounded-xl object-cover"
+                    : "rounded-full object-contain"
+                }`}
+              />
+              <div className="min-w-0">
+                <span
+                  className="block truncate text-base font-bold tracking-tight text-[#6E1418] sm:text-xl"
+                  style={{ fontFamily: "var(--font-cinzel), Georgia, serif" }}
                 >
-                  Sign In
-                </Link>
-                <Link
-                  href="/login?mode=register"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#F3D37A] px-4 py-2 text-sm font-bold text-[#3B0D11] shadow-sm transition hover:bg-[#F8E29D]"
-                >
-                  Get Started
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
-              </>
-            )}
-          </div>
+                  {branding.organization_name}
+                </span>
+                <span className="block truncate text-[11px] font-medium text-[#6B4A35] sm:text-xs">
+                  {branding.tagline || "Kundli Generation & Archive Portal"}
+                </span>
+              </div>
+            </Link>
 
-          <button
-            type="button"
-            onClick={() => setMobileNavOpen((prev) => !prev)}
-            aria-label={mobileNavOpen ? "Close menu" : "Open menu"}
-            aria-expanded={mobileNavOpen}
-            className="inline-flex items-center justify-center rounded-lg border border-[#E5B95C] bg-[#F3D37A] p-2 text-[#3B0D11] lg:hidden"
-          >
-            {mobileNavOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          </button>
-        </div>
-
-        {mobileNavOpen && (
-          <div className="relative z-10 mx-4 mb-3 rounded-2xl border border-amber-200/25 bg-[#3B080C]/95 p-3 shadow-lg backdrop-blur-md lg:hidden">
-            <nav className="flex flex-col gap-1 text-sm font-medium text-amber-50">
-              <a
-                href="#features"
-                onClick={() => setMobileNavOpen(false)}
-                className="rounded-lg px-3 py-2 hover:bg-white/10"
-              >
-                Features
-              </a>
-              <a
-                href="#languages"
-                onClick={() => setMobileNavOpen(false)}
-                className="rounded-lg px-3 py-2 hover:bg-white/10"
-              >
-                12 Languages
-              </a>
-              <a
-                href="#workflow"
-                onClick={() => setMobileNavOpen(false)}
-                className="rounded-lg px-3 py-2 hover:bg-white/10"
-              >
-                How It Works
-              </a>
-              <a
-                href="#tiers"
-                onClick={() => setMobileNavOpen(false)}
-                className="rounded-lg px-3 py-2 hover:bg-white/10"
-              >
-                Plans
-              </a>
+            <nav
+              className="hidden items-center gap-3.5 text-sm font-semibold text-[#5F1218] lg:flex"
+              aria-label="Landing sections"
+            >
+              {[
+                { href: "#features", label: "Features" },
+                { href: "#languages", label: "12 Languages" },
+                { href: "#workflow", label: "How It Works" },
+                { href: "#tiers", label: "Plans" },
+              ].map((item, idx) => (
+                <div key={item.href} className="flex items-center gap-3.5">
+                  {idx > 0 && (
+                    <svg
+                      className="h-3 w-3 shrink-0 text-[#C58F28]"
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M8 1 L9.8 6.2 L15 8 L9.8 9.8 L8 15 L6.2 9.8 L1 8 L6.2 6.2 Z"
+                        fill="#F4C542"
+                        stroke="#B87614"
+                        strokeWidth="0.9"
+                      />
+                    </svg>
+                  )}
+                  <a
+                    href={item.href}
+                    className="group relative py-1 transition hover:text-[#8E1C24]"
+                  >
+                    <span>{item.label}</span>
+                    <span
+                      className="pointer-events-none absolute right-0 -bottom-0.5 left-0 flex items-center justify-center opacity-0 transition-opacity group-hover:opacity-100"
+                      aria-hidden="true"
+                    >
+                      <span className="h-px flex-1 bg-gradient-to-r from-transparent via-[#B87614] to-[#B87614]" />
+                      <span className="mx-0.5 h-1.5 w-1.5 rounded-full bg-[#B87614]" />
+                      <span className="h-px flex-1 bg-gradient-to-l from-transparent via-[#B87614] to-[#B87614]" />
+                    </span>
+                  </a>
+                </div>
+              ))}
             </nav>
-            <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-amber-200/15 pt-2.5">
+
+            <div className="hidden items-center gap-2.5 lg:flex">
               {isAuthenticated ? (
                 <Link
                   href="/dashboard"
-                  className="col-span-2 inline-flex items-center justify-center gap-2 rounded-xl bg-[#F3D37A] px-4 py-2.5 text-sm font-bold text-[#3B0D11]"
+                  className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#5F1218] via-[#751820] to-[#5F1218] px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:brightness-110"
                 >
-                  <LayoutDashboard className="h-4 w-4" />
+                  <LayoutDashboard className="h-4 w-4 text-[#F3D37A]" />
                   Open Dashboard
                 </Link>
               ) : (
                 <>
                   <Link
                     href="/login"
-                    className="inline-flex items-center justify-center rounded-xl border border-amber-200/45 bg-white/10 px-3 py-2 text-sm font-semibold text-white"
+                    className="inline-flex items-center rounded-full border border-[#8C3B2B]/55 bg-[#FFFDF8]/75 px-5 py-2 text-sm font-semibold text-[#5F1218] transition hover:border-[#5F1218] hover:bg-white"
                   >
                     Sign In
                   </Link>
                   <Link
                     href="/login?mode=register"
-                    className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#F3D37A] px-3 py-2 text-sm font-bold text-[#3B0D11]"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#5F1218] via-[#751820] to-[#5F1218] px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:brightness-110"
                   >
-                    Register
+                    Get Started
                     <ArrowRight className="h-4 w-4" />
                   </Link>
                 </>
               )}
             </div>
+
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen((prev) => !prev)}
+              aria-label={mobileNavOpen ? "Close menu" : "Open menu"}
+              aria-expanded={mobileNavOpen}
+              className="inline-flex items-center justify-center rounded-lg border border-[#C58F28] bg-[#5F1218] p-2 text-[#F3D37A] shadow-xs lg:hidden"
+            >
+              {mobileNavOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
           </div>
-        )}
+
+          {mobileNavOpen && (
+            <div className="relative z-10 mx-4 mb-3 rounded-2xl border border-[#E5B95C]/70 bg-[#FFFDF7]/95 p-3 shadow-lg backdrop-blur-md lg:hidden">
+              <nav className="flex flex-col gap-1 text-sm font-semibold text-[#5F1218]">
+                <a
+                  href="#features"
+                  onClick={() => setMobileNavOpen(false)}
+                  className="rounded-lg px-3 py-2 hover:bg-[#FAF1DC]"
+                >
+                  Features
+                </a>
+                <a
+                  href="#languages"
+                  onClick={() => setMobileNavOpen(false)}
+                  className="rounded-lg px-3 py-2 hover:bg-[#FAF1DC]"
+                >
+                  12 Languages
+                </a>
+                <a
+                  href="#workflow"
+                  onClick={() => setMobileNavOpen(false)}
+                  className="rounded-lg px-3 py-2 hover:bg-[#FAF1DC]"
+                >
+                  How It Works
+                </a>
+                <a
+                  href="#tiers"
+                  onClick={() => setMobileNavOpen(false)}
+                  className="rounded-lg px-3 py-2 hover:bg-[#FAF1DC]"
+                >
+                  Plans
+                </a>
+              </nav>
+              <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-[#E5B95C]/40 pt-2.5">
+                {isAuthenticated ? (
+                  <Link
+                    href="/dashboard"
+                    className="col-span-2 inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#5F1218] to-[#751820] px-4 py-2.5 text-sm font-semibold text-white"
+                  >
+                    <LayoutDashboard className="h-4 w-4 text-[#F3D37A]" />
+                    Open Dashboard
+                  </Link>
+                ) : (
+                  <>
+                    <Link
+                      href="/login"
+                      className="inline-flex items-center justify-center rounded-full border border-[#8C3B2B]/55 bg-white px-3 py-2 text-sm font-semibold text-[#5F1218]"
+                    >
+                      Sign In
+                    </Link>
+                    <Link
+                      href="/login?mode=register"
+                      className="inline-flex items-center justify-center gap-1 rounded-full bg-gradient-to-r from-[#5F1218] to-[#751820] px-3 py-2 text-sm font-semibold text-white"
+                    >
+                      Get Started
+                      <ArrowRight className="h-4 w-4" />
+                    </Link>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Bottom double maroon & gold wave with centered lotus cradle */}
+        <div className="pointer-events-none relative h-0 w-full" aria-hidden="true">
+          <svg
+            className="absolute inset-x-0 top-0 h-7 w-full"
+            viewBox="0 0 1440 28"
+            preserveAspectRatio="none"
+          >
+            <path
+              d="M0,0 L1440,0 L1440,4 L778,4 C754,4 740,22 720,22 C700,22 686,4 662,4 L0,4 Z"
+              fill="#F8EBD0"
+              fillOpacity="0.94"
+            />
+            <path
+              d="M0,2 L662,2 C686,2 700,20 720,20 C740,20 754,2 778,2 L1440,2"
+              fill="none"
+              stroke="#E5B95C"
+              strokeWidth="2.5"
+            />
+            <path
+              d="M0,5 L662,5 C685,5 700,23 720,23 C740,23 755,5 778,5 L1440,5"
+              fill="none"
+              stroke="#6D161D"
+              strokeWidth="2"
+            />
+          </svg>
+          <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-[12px]">
+            <svg className="h-7 w-14 drop-shadow-xs" viewBox="0 0 64 34" fill="none">
+              <path
+                d="M32 3 C36 12 36 21 32 28 C28 21 28 12 32 3 Z"
+                fill="#F7DF97"
+                stroke="#7A1D1F"
+                strokeWidth="1.25"
+              />
+              <path
+                d="M32 28 C24 24 19 17 18 9 C25 12 30 19 32 28 Z"
+                fill="#FFF4D6"
+                stroke="#7A1D1F"
+                strokeWidth="1.2"
+              />
+              <path
+                d="M32 28 C40 24 45 17 46 9 C39 12 34 19 32 28 Z"
+                fill="#FFF4D6"
+                stroke="#7A1D1F"
+                strokeWidth="1.2"
+              />
+              <path
+                d="M32 29 C21 27 13 22 9 15 C18 15 26 20 32 29 Z"
+                fill="#F3D37A"
+                stroke="#7A1D1F"
+                strokeWidth="1.15"
+              />
+              <path
+                d="M32 29 C43 27 51 22 55 15 C46 15 38 20 32 29 Z"
+                fill="#F3D37A"
+                stroke="#7A1D1F"
+                strokeWidth="1.15"
+              />
+              <path d="M21 31 Q32 33 43 31" stroke="#C58F28" strokeWidth="1.3" strokeLinecap="round" />
+            </svg>
+          </div>
+        </div>
       </header>
 
       <main className="flex-1">
@@ -617,33 +716,29 @@ export function LandingPage() {
               {PLAN_TIERS.map((tier) => (
                 <div
                   key={tier.badge}
-                  className={`flex flex-col justify-between rounded-2xl p-6 shadow-sm backdrop-blur-md ${
-                    tier.highlighted
-                      ? "border-2 border-[#C58F28] bg-gradient-to-b from-[#5F1218]/95 to-[#430A0E]/95 text-white"
-                      : "border border-[#E5B95C]/60 bg-white/55 text-stone-800"
-                  }`}
+                  className={`flex flex-col justify-between rounded-2xl p-6 shadow-sm backdrop-blur-md ${tier.highlighted
+                    ? "border-2 border-[#C58F28] bg-gradient-to-b from-[#5F1218]/95 to-[#430A0E]/95 text-white"
+                    : "border border-[#E5B95C]/60 bg-white/55 text-stone-800"
+                    }`}
                 >
                   <div>
                     <span
-                      className={`inline-block rounded-full px-3 py-0.5 text-xs font-bold uppercase tracking-wider ${
-                        tier.highlighted
-                          ? "bg-[#F3D37A] text-[#3B0D11]"
-                          : "border border-[#E5B95C]/60 bg-[#FAF4E4] text-[#701414]"
-                      }`}
+                      className={`inline-block rounded-full px-3 py-0.5 text-xs font-bold uppercase tracking-wider ${tier.highlighted
+                        ? "bg-[#F3D37A] text-[#3B0D11]"
+                        : "border border-[#E5B95C]/60 bg-[#FAF4E4] text-[#701414]"
+                        }`}
                     >
                       {tier.badge}
                     </span>
                     <h3
-                      className={`mt-3 text-lg font-bold ${
-                        tier.highlighted ? "text-[#F3D37A]" : "text-[#480D0D]"
-                      }`}
+                      className={`mt-3 text-lg font-bold ${tier.highlighted ? "text-[#F3D37A]" : "text-[#480D0D]"
+                        }`}
                     >
                       {tier.name}
                     </h3>
                     <p
-                      className={`mt-1 text-xs sm:text-sm ${
-                        tier.highlighted ? "text-amber-100/85" : "text-stone-600"
-                      }`}
+                      className={`mt-1 text-xs sm:text-sm ${tier.highlighted ? "text-amber-100/85" : "text-stone-600"
+                        }`}
                     >
                       {tier.subtitle}
                     </p>
@@ -652,9 +747,8 @@ export function LandingPage() {
                       {tier.points.map((point) => (
                         <li key={point} className="flex items-start gap-2">
                           <CheckCircle2
-                            className={`mt-0.5 h-4 w-4 shrink-0 ${
-                              tier.highlighted ? "text-[#F3D37A]" : "text-[#B45309]"
-                            }`}
+                            className={`mt-0.5 h-4 w-4 shrink-0 ${tier.highlighted ? "text-[#F3D37A]" : "text-[#B45309]"
+                              }`}
                           />
                           <span>{point}</span>
                         </li>
@@ -664,11 +758,10 @@ export function LandingPage() {
 
                   <Link
                     href={tier.href}
-                    className={`mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition ${
-                      tier.highlighted
-                        ? "bg-[#F3D37A] text-[#3B0D11] hover:bg-[#F8E29D]"
-                        : "bg-[#5F1218] text-white hover:bg-[#430A0E]"
-                    }`}
+                    className={`mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition ${tier.highlighted
+                      ? "bg-[#F3D37A] text-[#3B0D11] hover:bg-[#F8E29D]"
+                      : "bg-[#5F1218] text-white hover:bg-[#430A0E]"
+                      }`}
                   >
                     {tier.cta}
                     <ArrowRight className="h-4 w-4" />
