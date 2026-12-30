@@ -14,7 +14,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
-import { clearCheckoutRequestId, openCashfreeCheckout } from "@/lib/cashfree";
+import { clearCheckoutRequestId } from "@/lib/cashfree";
 import type { PaymentOrderSummary } from "@/types";
 
 const MAX_POLL_ATTEMPTS = 8;
@@ -28,7 +28,7 @@ function PaymentReturnContent() {
   const [order, setOrder] = useState<PaymentOrderSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [resuming, setResuming] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [unauthenticated, setUnauthenticated] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pollCountRef = useRef(0);
@@ -61,7 +61,7 @@ function PaymentReturnContent() {
   }, [orderId]);
 
   const handleRefreshFromProvider = useCallback(async () => {
-    if (!orderId) return;
+    if (!orderId) return null;
     setRefreshing(true);
     setError(null);
     try {
@@ -70,32 +70,73 @@ function PaymentReturnContent() {
       if (data.fulfillment_status === "COMPLETED" || data.fulfillment_status === "NEEDS_REVIEW") {
         clearCheckoutRequestId(`${data.plan_slug}_${data.billing_cycle}`);
       }
+      return data;
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setUnauthenticated(true);
-        return;
+        return null;
       }
       setError(err instanceof ApiError ? err.message : "Could not refresh payment status.");
+      return null;
     } finally {
       setRefreshing(false);
     }
   }, [orderId]);
+
+  const handleCancelOrder = useCallback(
+    async (redirectToPlans = false) => {
+      if (!orderId) return;
+      setCancelling(true);
+      setError(null);
+      try {
+        const cancelled = await api.cancelPaymentOrder(orderId);
+        setOrder(cancelled);
+        clearCheckoutRequestId(`${cancelled.plan_slug}_${cancelled.billing_cycle}`);
+        if (cancelled.payment_status === "COMPLETED" || cancelled.fulfillment_status === "COMPLETED") {
+          return;
+        }
+        if (redirectToPlans) {
+          router.push("/plans");
+        }
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          setUnauthenticated(true);
+          return;
+        }
+        setError(err instanceof ApiError ? err.message : "Could not cancel checkout.");
+      } finally {
+        setCancelling(false);
+      }
+    },
+    [orderId, router]
+  );
 
   useEffect(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
     const run = async () => {
-      const current = await loadLocalOrder();
+      let current = await loadLocalOrder();
       if (!active || !current) return;
 
-      // On first visit after redirect, run one explicit server-side refresh if still pending.
-      if (
-        pollCountRef.current === 0 &&
-        current.payment_status === "PENDING"
-      ) {
+      // On first visit after Cashfree redirect, verify once with the gateway.
+      if (pollCountRef.current === 0 && current.payment_status === "PENDING") {
         pollCountRef.current += 1;
-        await handleRefreshFromProvider();
+        const refreshed = await handleRefreshFromProvider();
+        if (!active) return;
+        if (refreshed) {
+          current = refreshed;
+          // If the user cancelled/dropped out of Cashfree, cancel locally immediately so no resume state stays behind.
+          const attemptStatus = (refreshed.latest_attempt_status || "").toUpperCase();
+          if (
+            refreshed.payment_status === "PENDING" &&
+            refreshed.open_checkout &&
+            (attemptStatus === "USER_DROPPED" || attemptStatus === "CANCELLED" || attemptStatus === "FAILED")
+          ) {
+            await handleCancelOrder(false);
+            return;
+          }
+        }
       }
 
       const scheduleNext = (latest: PaymentOrderSummary | null) => {
@@ -123,24 +164,7 @@ function PaymentReturnContent() {
       active = false;
       if (timer) clearTimeout(timer);
     };
-  }, [loadLocalOrder, handleRefreshFromProvider]);
-
-  const handleResume = async () => {
-    if (!order?.payment_session_id) return;
-    setResuming(true);
-    setError(null);
-    try {
-      await openCashfreeCheckout({
-        paymentSessionId: order.payment_session_id,
-        mode: order.mode,
-        redirectTarget: "_self",
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to reopen checkout.");
-    } finally {
-      setResuming(false);
-    }
-  };
+  }, [loadLocalOrder, handleRefreshFromProvider, handleCancelOrder]);
 
   if (unauthenticated) {
     const nextUrl = `/plans/return?order_id=${encodeURIComponent(orderId)}`;
@@ -263,7 +287,7 @@ function PaymentReturnContent() {
           <Clock className="mx-auto h-12 w-12 text-amber-700" />
           <h1 className="mt-3 text-xl font-bold text-[#480D0D]">Awaiting Payment Confirmation</h1>
           <p className="mt-2 text-sm text-stone-600">
-            We have not received final confirmation from Cashfree yet. Click Refresh Status or resume checkout if you did not finish paying.
+            We have not received final confirmation from Cashfree yet. You can refresh status or cancel this checkout to start a new payment.
           </p>
         </div>
       )}
@@ -314,25 +338,33 @@ function PaymentReturnContent() {
         {!isActivated &&
           !isUnderReview &&
           order.payment_status !== "COMPLETED" &&
-          order.open_checkout &&
-          order.payment_session_id && (
+          order.open_checkout && (
             <button
               type="button"
-              disabled={resuming}
-              onClick={handleResume}
+              disabled={cancelling}
+              onClick={() => handleCancelOrder(true)}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#5F1218] px-4 py-2 text-xs font-semibold text-[#F3D37A] hover:bg-[#430A0E] disabled:opacity-60"
             >
-              {resuming ? "Opening…" : "Resume Checkout"}
+              {cancelling ? "Cancelling…" : "Cancel & Pay Again"}
             </button>
           )}
 
-        <Link
-          href="/plans"
-          className="inline-flex items-center gap-1.5 rounded-xl bg-stone-100 px-4 py-2 text-xs font-semibold text-stone-800 hover:bg-stone-200"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Back to Plans
-        </Link>
+        {isClosedOrFailed ? (
+          <Link
+            href="/plans"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#5F1218] px-4 py-2 text-xs font-semibold text-[#F3D37A] hover:bg-[#430A0E]"
+          >
+            Pay Again
+          </Link>
+        ) : (
+          <Link
+            href="/plans"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-stone-100 px-4 py-2 text-xs font-semibold text-stone-800 hover:bg-stone-200"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to Plans
+          </Link>
+        )}
         {isActivated && (
           <Link
             href="/dashboard"

@@ -8,6 +8,7 @@ import {
   CreditCard,
   LogOut,
   Menu,
+  Receipt,
   Ticket,
   User,
   Users,
@@ -20,6 +21,7 @@ const ADMIN_TABS = [
   { href: "/admin", label: "Overview", icon: BarChart3 },
   { href: "/admin/users", label: "Users", icon: Users },
   { href: "/admin/plans", label: "Plans", icon: CreditCard },
+  { href: "/admin/payments", label: "Payments", icon: Receipt },
   { href: "/admin/coupons", label: "Coupons", icon: Ticket },
 ];
 

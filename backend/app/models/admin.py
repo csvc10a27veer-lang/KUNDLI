@@ -11,7 +11,7 @@ MembershipStatus = Literal["free", "personal", "business", "expired"]
 DurationType = Literal["monthly", "yearly", "custom"]
 CouponType = Literal["free_access", "percent_discount", "flat_discount"]
 CouponTargetPlan = Literal["personal", "business", "any"]
-CouponStatus = Literal["active", "disabled", "expired"]
+CouponStatus = Literal["active", "used", "disabled", "expired"]
 
 
 class AdminOverviewResponse(BaseModel):
@@ -88,6 +88,17 @@ class UpdatePlanRequest(BaseModel):
     is_unlimited: bool | None = None
 
 
+class CouponRedemptionItem(BaseModel):
+    user_id: str = ""
+    user_name: str = ""
+    user_email: str = ""
+    plan_slug: str = ""
+    original_amount: float = 0.0
+    discount_amount: float = 0.0
+    final_amount: float = 0.0
+    redeemed_at: datetime | None = None
+
+
 class CouponItem(BaseModel):
     id: str
     code: str
@@ -97,6 +108,7 @@ class CouponItem(BaseModel):
     discount_value: float | None = None
     max_redemptions: int | None = None
     redemption_count: int = 0
+    redemptions: list[CouponRedemptionItem] = Field(default_factory=list)
     expires_at: date
     note: str = ""
     is_active: bool = True

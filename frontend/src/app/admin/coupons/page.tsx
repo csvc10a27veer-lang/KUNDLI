@@ -8,12 +8,47 @@ import {
   Loader2,
   Plus,
   Power,
+  RotateCcw,
   Search,
+  Shuffle,
   Ticket,
+  Trash2,
+  Users,
 } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
 import { api, ApiError } from "@/lib/api";
-import type { CouponItem, CouponStatus, CouponTargetPlan, CouponType } from "@/types";
+import type { CouponItem, CouponStatus, CouponTargetPlan, CouponType, PlanItem } from "@/types";
+
+const COUPON_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function generateRandomCouponCode(length = 8): string {
+  const bytes = new Uint8Array(length);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  let code = "";
+  for (let i = 0; i < length; i += 1) {
+    code += COUPON_ALPHABET[bytes[i] % COUPON_ALPHABET.length];
+  }
+  return code;
+}
+
+function calcDiscountedPrice(original: number, type: CouponType, value: number): number {
+  if (!Number.isFinite(original) || original <= 0) return 0;
+  if (type === "free_access") return 0;
+  if (!Number.isFinite(value) || value <= 0) return original;
+  if (type === "percent_discount") {
+    const pct = Math.min(100, Math.max(0, value));
+    return Math.max(0, Math.round(original * (1 - pct / 100) * 100) / 100);
+  }
+  return Math.max(0, Math.round((original - value) * 100) / 100);
+}
+
+function formatInr(amount: number): string {
+  return `₹${Number.isInteger(amount) ? amount.toLocaleString("en-IN") : amount.toFixed(2)}`;
+}
 
 function getTodayIso(): string {
   const now = new Date();
@@ -23,11 +58,27 @@ function getTodayIso(): string {
   return `${y}-${m}-${d}`;
 }
 
+function getDefaultExpiryIso(daysAhead = 30): string {
+  const dt = new Date();
+  dt.setDate(dt.getDate() + daysAhead);
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, "0");
+  const d = String(dt.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 function CouponStatusBadge({ status }: { status: CouponStatus }) {
   if (status === "active") {
     return (
       <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
         Active
+      </span>
+    );
+  }
+  if (status === "used") {
+    return (
+      <span className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-800">
+        Used
       </span>
     );
   }
@@ -47,6 +98,7 @@ function CouponStatusBadge({ status }: { status: CouponStatus }) {
 
 function AdminCouponsContent() {
   const [coupons, setCoupons] = useState<CouponItem[]>([]);
+  const [plans, setPlans] = useState<PlanItem[]>([]);
   const [statusFilter, setStatusFilter] = useState<"all" | CouponStatus>("all");
   const [searchCode, setSearchCode] = useState("");
   const [loading, setLoading] = useState(true);
@@ -55,23 +107,34 @@ function AdminCouponsContent() {
   const [error, setError] = useState<string | null>(null);
 
   // Create form state
-  const [couponType, setCouponType] = useState<CouponType>("free_access");
+  const [couponType, setCouponType] = useState<CouponType>("percent_discount");
   const [targetPlan, setTargetPlan] = useState<CouponTargetPlan>("personal");
-  const [freeDays, setFreeDays] = useState("30");
-  const [discountValue, setDiscountValue] = useState("20");
+  const [freeDays, setFreeDays] = useState("");
+  const [discountValue, setDiscountValue] = useState("");
   const [codeInput, setCodeInput] = useState("");
   const [maxRedemptions, setMaxRedemptions] = useState("");
-  const [expiresAt, setExpiresAt] = useState(() => {
-    const dt = new Date();
-    dt.setDate(dt.getDate() + 30);
-    return dt.toISOString().slice(0, 10);
-  });
+  const [expiresAt, setExpiresAt] = useState(() => getDefaultExpiryIso(30));
   const [note, setNote] = useState("");
   const [creating, setCreating] = useState(false);
+
+  const clearCreateForm = () => {
+    setCouponType("percent_discount");
+    setTargetPlan("personal");
+    setFreeDays("");
+    setDiscountValue("");
+    setCodeInput("");
+    setMaxRedemptions("");
+    setExpiresAt(getDefaultExpiryIso(30));
+    setNote("");
+  };
 
   // Enable / disable confirmation modal
   const [toggleTarget, setToggleTarget] = useState<CouponItem | null>(null);
   const [toggling, setToggling] = useState(false);
+
+  // Delete confirmation modal
+  const [deleteTarget, setDeleteTarget] = useState<CouponItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const todayIso = getTodayIso();
 
@@ -92,8 +155,41 @@ function AdminCouponsContent() {
   }, [statusFilter, searchCode]);
 
   useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => setMessage(null), 5000);
+    return () => clearTimeout(timer);
+  }, [message]);
+
+  useEffect(() => {
     loadCoupons();
   }, [loadCoupons]);
+
+  useEffect(() => {
+    api
+      .listAdminPlans()
+      .then((list) => setPlans(list))
+      .catch(() => {});
+  }, []);
+
+  const paidPlans = plans.filter((p) => p.slug === "personal" || p.slug === "business");
+  const previewPlans = paidPlans.filter(
+    (p) => targetPlan === "any" || p.slug === targetPlan
+  );
+  const previewDiscountNum = Number(discountValue);
+  const canGenerateRandomCode =
+    Boolean(expiresAt && expiresAt >= todayIso) &&
+    (couponType === "free_access"
+      ? /^\d+$/.test(freeDays.trim()) &&
+        Number(freeDays.trim()) >= 1 &&
+        Number(freeDays.trim()) <= 3650
+      : couponType === "percent_discount"
+        ? discountValue.trim() !== "" &&
+          Number.isFinite(previewDiscountNum) &&
+          previewDiscountNum >= 1 &&
+          previewDiscountNum <= 100
+        : discountValue.trim() !== "" &&
+          Number.isFinite(previewDiscountNum) &&
+          previewDiscountNum > 0);
 
   const handleCouponTypeChange = (nextType: CouponType) => {
     setCouponType(nextType);
@@ -175,9 +271,7 @@ function AdminCouponsContent() {
         note: note.trim(),
       });
       setMessage(`Coupon '${created.code}' created successfully.`);
-      setCodeInput("");
-      setMaxRedemptions("");
-      setNote("");
+      clearCreateForm();
       await loadCoupons();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to create coupon.");
@@ -193,6 +287,24 @@ function AdminCouponsContent() {
       setTimeout(() => setCopiedId((cur) => (cur === coupon.id ? null : cur)), 1500);
     } catch {
       setError(`Could not copy '${coupon.code}' automatically.`);
+    }
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setMessage(null);
+    setError(null);
+    try {
+      await api.deleteAdminCoupon(deleteTarget.id);
+      setCoupons((prev) => prev.filter((c) => c.id !== deleteTarget.id));
+      setMessage(`Coupon '${deleteTarget.code}' deleted permanently.`);
+      setDeleteTarget(null);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to delete coupon.");
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -293,16 +405,35 @@ function AdminCouponsContent() {
 
           <div>
             <label className="block text-xs font-semibold text-stone-700">
-              Coupon Code <span className="font-normal text-stone-400">(optional)</span>
+              Coupon Code
             </label>
-            <input
-              type="text"
-              value={codeInput}
-              onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
-              maxLength={20}
-              placeholder="Leave blank to auto-generate"
-              className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm uppercase text-stone-900 placeholder:normal-case focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200"
-            />
+            <div className="mt-1 flex gap-1.5">
+              <input
+                type="text"
+                value={codeInput}
+                onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
+                maxLength={20}
+                placeholder="Click Random or type"
+                className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm font-mono uppercase text-stone-900 placeholder:font-sans placeholder:normal-case focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200"
+              />
+              <button
+                type="button"
+                disabled={!canGenerateRandomCode}
+                onClick={() => {
+                  if (!canGenerateRandomCode) return;
+                  setCodeInput(generateRandomCouponCode(8));
+                }}
+                title={
+                  canGenerateRandomCode
+                    ? "Generate random coupon code"
+                    : "Enter discount or duration first"
+                }
+                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-amber-400/70 bg-amber-50 px-3 py-2 text-xs font-semibold text-[#480D0D] transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Shuffle className="h-3.5 w-3.5" />
+                Random
+              </button>
+            </div>
           </div>
 
           <div>
@@ -344,7 +475,72 @@ function AdminCouponsContent() {
             />
           </div>
 
-          <div className="flex justify-end sm:col-span-2 lg:col-span-4">
+          {/* Live Discounted Cost Preview */}
+          {previewPlans.length > 0 && (
+            <div className="rounded-xl border border-amber-300/80 bg-[#FFFBF0] p-3.5 sm:col-span-2 lg:col-span-4">
+              <div className="mb-2 text-xs font-bold uppercase tracking-wider text-[#5F1218]">
+                Price After Discount Preview
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {previewPlans.map((p) => {
+                  const monthlyFinal = calcDiscountedPrice(p.monthly_price, couponType, previewDiscountNum);
+                  const yearlyFinal = calcDiscountedPrice(p.yearly_price, couponType, previewDiscountNum);
+                  const monthlySave = Math.max(0, Math.round((p.monthly_price - monthlyFinal) * 100) / 100);
+                  const yearlySave = Math.max(0, Math.round((p.yearly_price - yearlyFinal) * 100) / 100);
+                  return (
+                    <div
+                      key={p.id}
+                      className="rounded-lg border border-amber-200 bg-white px-3.5 py-2.5 text-xs"
+                    >
+                      <div className="font-bold text-[#480D0D]">{p.name}</div>
+                      <div className="mt-1.5 flex items-center justify-between gap-2 text-stone-700">
+                        <span>Monthly:</span>
+                        <span>
+                          <span className="mr-1.5 text-stone-400 line-through">
+                            {formatInr(p.monthly_price)}
+                          </span>
+                          <strong className="text-emerald-800">{formatInr(monthlyFinal)}</strong>
+                          {monthlySave > 0 && (
+                            <span className="ml-1.5 text-[11px] font-medium text-emerald-700">
+                              (Save {formatInr(monthlySave)})
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex items-center justify-between gap-2 text-stone-700">
+                        <span>Yearly:</span>
+                        <span>
+                          <span className="mr-1.5 text-stone-400 line-through">
+                            {formatInr(p.yearly_price)}
+                          </span>
+                          <strong className="text-emerald-800">{formatInr(yearlyFinal)}</strong>
+                          {yearlySave > 0 && (
+                            <span className="ml-1.5 text-[11px] font-medium text-emerald-700">
+                              (Save {formatInr(yearlySave)})
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-end gap-2 sm:col-span-2 lg:col-span-4">
+            <button
+              type="button"
+              onClick={() => {
+                clearCreateForm();
+                setError(null);
+              }}
+              disabled={creating}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-sm font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-60"
+            >
+              <RotateCcw className="h-4 w-4 text-stone-500" />
+              Clear
+            </button>
             <button
               type="submit"
               disabled={creating}
@@ -360,7 +556,7 @@ function AdminCouponsContent() {
       {/* Filter & Search Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/50 bg-white/75 px-4 py-3 shadow-sm backdrop-blur-md">
         <div className="flex flex-wrap items-center gap-1.5">
-          {(["all", "active", "disabled", "expired"] as const).map((st) => (
+          {(["all", "active", "used", "disabled", "expired"] as const).map((st) => (
             <button
               key={st}
               type="button"
@@ -478,15 +674,67 @@ function AdminCouponsContent() {
                       </div>
                     )}
                   </div>
+
+                  {/* Used By details */}
+                  {coupon.redemptions && coupon.redemptions.length > 0 && (
+                    <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/50 p-2.5 text-xs">
+                      <div className="mb-1.5 flex items-center gap-1.5 font-semibold text-indigo-900">
+                        <Users className="h-3.5 w-3.5" />
+                        Used By ({coupon.redemptions.length})
+                      </div>
+                      <ul className="space-y-1">
+                        {coupon.redemptions.map((r, rIdx) => (
+                          <li
+                            key={`${r.user_id || r.user_email}-${rIdx}`}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5 text-[11px] text-stone-700"
+                          >
+                            <div>
+                              <span className="font-semibold text-stone-900">
+                                {r.user_name || "User"}
+                              </span>
+                              {r.user_email && (
+                                <span className="ml-1.5 text-stone-500">({r.user_email})</span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 text-stone-600">
+                              {r.plan_slug && (
+                                <span className="font-medium capitalize">
+                                  {r.plan_slug === "personal"
+                                    ? "Basic"
+                                    : r.plan_slug === "business"
+                                      ? "Premium"
+                                      : r.plan_slug}
+                                </span>
+                              )}
+                              <span className="font-semibold text-emerald-800">
+                                {formatInr(r.final_amount)}
+                              </span>
+                              {r.redeemed_at && (
+                                <span>{new Date(r.redeemed_at).toLocaleDateString()}</span>
+                              )}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
 
-                <div className="mt-3 flex justify-end border-t border-stone-100 pt-2.5">
+                <div className="mt-3 flex justify-end gap-2 border-t border-stone-100 pt-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(coupon)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete
+                  </button>
                   <button
                     type="button"
                     onClick={() => setToggleTarget(coupon)}
                     className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                       coupon.is_active
-                        ? "border border-red-200 bg-white text-red-700 hover:bg-red-50"
+                        ? "border border-amber-300 bg-white text-[#480D0D] hover:bg-amber-50"
                         : "bg-emerald-700 text-white hover:bg-emerald-800"
                     }`}
                   >
@@ -497,6 +745,44 @@ function AdminCouponsContent() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Delete Coupon Confirmation Dialog */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-sm rounded-2xl border border-red-200 bg-white p-6 shadow-xl"
+          >
+            <h3 className="text-base font-bold text-[#480D0D]">Delete Coupon?</h3>
+            <p className="mt-2 text-sm text-stone-600">
+              Permanently delete coupon{" "}
+              <code className="rounded bg-amber-50 px-1.5 py-0.5 font-bold text-[#480D0D]">
+                {deleteTarget.code}
+              </code>
+              ? This action cannot be undone.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-xl border border-stone-200 bg-white px-4 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleDeleteConfirm}
+                className="rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+              >
+                {deleting ? "Deleting..." : "Yes, Delete"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

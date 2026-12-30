@@ -13,6 +13,7 @@ import type {
   CouponStatus,
   CouponTargetPlan,
   CouponType,
+  CouponValidateResponse,
   FulfillmentStatus,
   GenderOption,
   GenerateKundliResponse,
@@ -22,6 +23,7 @@ import type {
   OrganizationSettings,
   PaidPlanSlug,
   PaymentOrderSummary,
+  PaymentStatus,
   PlanItem,
   PublicBranding,
   ReportLanguage,
@@ -98,12 +100,22 @@ export const api = {
   listPublicPlans: () => request<PlanItem[]>("/api/settings/plans/public", { cache: "no-store" }),
   listPlans: () => request<PlanItem[]>("/api/settings/plans", { cache: "no-store" }),
   getMyMembership: () => request<MyMembershipResponse>("/api/payments/my-membership", { cache: "no-store" }),
+  validateCoupon: (payload: {
+    code: string;
+    plan_slug: PaidPlanSlug;
+    billing_cycle: BillingCycle;
+  }) =>
+    request<CouponValidateResponse>("/api/payments/coupons/validate", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   createPaymentOrder: (payload: {
     plan_slug: PaidPlanSlug;
     billing_cycle: BillingCycle;
     client_request_id: string;
     customer_phone?: string;
     save_phone_to_profile?: boolean;
+    coupon_code?: string;
   }) =>
     request<PaymentOrderSummary>("/api/payments/orders", {
       method: "POST",
@@ -117,11 +129,21 @@ export const api = {
     request<PaymentOrderSummary>(`/api/payments/orders/${encodeURIComponent(orderId)}/refresh`, {
       method: "POST",
     }),
-  listAdminPaymentOrders: (status: "all" | FulfillmentStatus = "all") =>
-    request<AdminPaymentOrderItem[]>(
-      `/api/admin/payments/orders?fulfillment_status=${encodeURIComponent(status)}`,
-      { cache: "no-store" }
-    ),
+  cancelPaymentOrder: (orderId: string) =>
+    request<PaymentOrderSummary>(`/api/payments/orders/${encodeURIComponent(orderId)}/cancel`, {
+      method: "POST",
+    }),
+  listAdminPaymentOrders: (
+    status: "all" | FulfillmentStatus = "all",
+    paymentStatus: "all" | PaymentStatus = "all"
+  ) => {
+    const usp = new URLSearchParams();
+    usp.set("fulfillment_status", status);
+    usp.set("payment_status", paymentStatus);
+    return request<AdminPaymentOrderItem[]>(`/api/admin/payments/orders?${usp.toString()}`, {
+      cache: "no-store",
+    });
+  },
   reconcileAdminPaymentOrder: (orderId: string) =>
     request<AdminPaymentOrderItem>(`/api/admin/payments/orders/${encodeURIComponent(orderId)}/reconcile`, {
       method: "POST",
@@ -333,5 +355,10 @@ export const api = {
     request<CouponItem>(`/api/admin/coupons/${encodeURIComponent(couponId)}/status`, {
       method: "PATCH",
       body: JSON.stringify({ is_active }),
+    }),
+
+  deleteAdminCoupon: (couponId: string) =>
+    request<{ message: string }>(`/api/admin/coupons/${encodeURIComponent(couponId)}`, {
+      method: "DELETE",
     }),
 };

@@ -23,6 +23,7 @@ from app.models.admin import (
     AdminUserItem,
     AdminUserListResponse,
     CouponItem,
+    CouponRedemptionItem,
     CouponStatus,
     CreateCouponRequest,
     GrantMembershipRequest,
@@ -164,6 +165,10 @@ def _parse_coupon_date(val) -> date:
 
 
 def _coupon_status(doc: dict, today: date) -> CouponStatus:
+    redemption_count = int(doc.get("redemption_count", 0))
+    max_redemptions = doc.get("max_redemptions")
+    if max_redemptions is not None and redemption_count >= int(max_redemptions):
+        return "used"
     if not doc.get("is_active", True):
         return "disabled"
     if _parse_coupon_date(doc["expires_at"]) < today:
@@ -172,6 +177,23 @@ def _coupon_status(doc: dict, today: date) -> CouponStatus:
 
 
 def _serialize_coupon(doc: dict, today: date) -> CouponItem:
+    raw_redemptions = doc.get("redemptions") or []
+    redemptions: list[CouponRedemptionItem] = []
+    for entry in raw_redemptions:
+        if not isinstance(entry, dict):
+            continue
+        redemptions.append(
+            CouponRedemptionItem(
+                user_id=str(entry.get("user_id") or ""),
+                user_name=str(entry.get("user_name") or ""),
+                user_email=str(entry.get("user_email") or ""),
+                plan_slug=str(entry.get("plan_slug") or ""),
+                original_amount=float(entry.get("original_amount", 0.0)),
+                discount_amount=float(entry.get("discount_amount", 0.0)),
+                final_amount=float(entry.get("final_amount", 0.0)),
+                redeemed_at=_as_utc(entry.get("redeemed_at")),
+            )
+        )
     return CouponItem(
         id=str(doc["_id"]),
         code=doc["code"],
@@ -181,6 +203,7 @@ def _serialize_coupon(doc: dict, today: date) -> CouponItem:
         discount_value=doc.get("discount_value"),
         max_redemptions=doc.get("max_redemptions"),
         redemption_count=int(doc.get("redemption_count", 0)),
+        redemptions=redemptions,
         expires_at=_parse_coupon_date(doc["expires_at"]),
         note=doc.get("note", "") or "",
         is_active=bool(doc.get("is_active", True)),
@@ -664,7 +687,9 @@ async def list_coupons(
     items = [_serialize_coupon(doc, today) for doc in docs]
 
     norm_status = status_filter.strip().lower()
-    if norm_status in ("active", "disabled", "expired"):
+    if norm_status == "used":
+        items = [item for item in items if item.redemption_count > 0 or item.status == "used"]
+    elif norm_status in ("active", "disabled", "expired"):
         items = [item for item in items if item.status == norm_status]
     return items
 
@@ -693,6 +718,7 @@ async def create_coupon(
         "discount_value": round(float(payload.discount_value), 2) if payload.discount_value is not None else None,
         "max_redemptions": payload.max_redemptions,
         "redemption_count": 0,
+        "redemptions": [],
         "expires_at": payload.expires_at.isoformat(),
         "note": payload.note,
         "is_active": True,
@@ -735,19 +761,45 @@ async def update_coupon_status(
     return _serialize_coupon(updated, datetime.now().date())
 
 
-def _serialize_admin_payment_order(doc: dict) -> AdminPaymentOrderItem:
+@router.delete("/coupons/{coupon_id}")
+async def delete_coupon(
+    coupon_id: str,
+    _: UserPublic = Depends(require_admin),
+    db: AsyncDatabase = Depends(_db_dep),
+):
+    """Permanently delete a coupon from MongoDB."""
+    try:
+        oid = ObjectId(coupon_id)
+    except Exception as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid coupon ID.") from exc
+
+    existing = await db["coupons"].find_one({"_id": oid})
+    if not existing:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Coupon not found.")
+
+    await db["coupons"].delete_one({"_id": oid})
+    return {"message": f"Coupon '{existing['code']}' deleted."}
+
+
+def _serialize_admin_payment_order(doc: dict, user_doc: dict | None = None) -> AdminPaymentOrderItem:
     amount_paise = int(doc.get("amount_paise", 0))
     env = str(doc.get("gateway_environment") or "SANDBOX").upper()
     return AdminPaymentOrderItem(
         order_id=doc["order_id"],
         support_reference=doc["order_id"],
         user_id=doc["user_id"],
+        user_name=str((user_doc or {}).get("full_name") or ""),
+        user_email=str((user_doc or {}).get("email") or ""),
+        user_mobile=str((user_doc or {}).get("mobile") or ""),
         plan_slug=doc["plan_slug"],
         plan_name=doc.get("plan_name_snapshot") or doc["plan_slug"],
         billing_cycle=doc["billing_cycle"],
         duration_days=int(doc["duration_days"]),
         amount_paise=amount_paise,
         amount_rupees=paise_to_rupees_str(amount_paise),
+        coupon_code=str(doc.get("coupon_code") or ""),
+        original_amount_paise=int(doc["original_amount_paise"]) if doc.get("original_amount_paise") is not None else None,
+        discount_amount_paise=int(doc.get("discount_amount_paise") or 0),
         currency=str(doc.get("currency") or "INR"),
         gateway_environment="PRODUCTION" if env == "PRODUCTION" else "SANDBOX",
         payment_status=doc.get("payment_status") or "PENDING",
@@ -759,6 +811,7 @@ def _serialize_admin_payment_order(doc: dict) -> AdminPaymentOrderItem:
         failure_reason=str(doc.get("failure_reason") or ""),
         attempt_count=len(doc.get("payment_attempts") or []),
         applied_at=_as_utc(doc.get("applied_at")),
+        membership_expires_at_before=_as_utc(doc.get("membership_expires_at_before")),
         membership_expires_at_after=_as_utc(doc.get("membership_expires_at_after")),
         created_at=_as_utc(doc.get("created_at")) or datetime.now(timezone.utc),
         updated_at=_as_utc(doc.get("updated_at")) or datetime.now(timezone.utc),
@@ -770,16 +823,39 @@ async def list_admin_payment_orders(
     fulfillment_status: Literal["all", "NEEDS_REVIEW", "PENDING", "FAILED", "COMPLETED", "PROCESSING"] = Query(
         default="all"
     ),
-    limit: int = Query(default=50, ge=1, le=200),
+    payment_status: Literal["all", "COMPLETED", "PENDING", "FAILED", "EXPIRED", "CANCELLED"] = Query(
+        default="all"
+    ),
+    limit: int = Query(default=100, ge=1, le=200),
     _: UserPublic = Depends(require_admin),
     db: AsyncDatabase = Depends(_db_dep),
 ):
-    """List payment orders for admin review/support (supports filtering NEEDS_REVIEW)."""
+    """List payment orders for admin payment history and review/support."""
     filt: dict = {}
     if fulfillment_status != "all":
         filt["fulfillment_status"] = fulfillment_status
-    cursor = db["payment_orders"].find(filt).sort([("created_at", -1)]).limit(limit)
-    return [_serialize_admin_payment_order(doc) async for doc in cursor]
+    if payment_status != "all":
+        filt["payment_status"] = payment_status
+    docs = [doc async for doc in db["payment_orders"].find(filt).sort([("created_at", -1)]).limit(limit)]
+
+    user_oids: list[ObjectId] = []
+    seen: set[str] = set()
+    for doc in docs:
+        uid = str(doc.get("user_id") or "")
+        if uid and uid not in seen and ObjectId.is_valid(uid):
+            seen.add(uid)
+            user_oids.append(ObjectId(uid))
+
+    users_by_id: dict[str, dict] = {}
+    if user_oids:
+        cursor = db["users"].find(
+            {"_id": {"$in": user_oids}},
+            {"full_name": 1, "email": 1, "mobile": 1},
+        )
+        async for u in cursor:
+            users_by_id[str(u["_id"])] = u
+
+    return [_serialize_admin_payment_order(doc, users_by_id.get(str(doc.get("user_id") or ""))) for doc in docs]
 
 
 @router.post("/payments/orders/{order_id}/reconcile", response_model=AdminPaymentOrderItem)
@@ -795,4 +871,6 @@ async def admin_reconcile_payment_order(
     updated = await verify_and_fulfill_order(db, order_id, settings)
     if not updated:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Payment order not found.")
-    return _serialize_admin_payment_order(updated)
+    uid = str(updated.get("user_id") or "")
+    user_doc = await db["users"].find_one({"_id": ObjectId(uid)}, {"full_name": 1, "email": 1, "mobile": 1}) if ObjectId.is_valid(uid) else None
+    return _serialize_admin_payment_order(updated, user_doc)

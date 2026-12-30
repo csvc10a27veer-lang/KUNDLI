@@ -230,7 +230,7 @@ export type MembershipStatus = "free" | "personal" | "business" | "expired";
 export type MembershipDurationType = "monthly" | "yearly" | "custom";
 export type CouponType = "free_access" | "percent_discount" | "flat_discount";
 export type CouponTargetPlan = "personal" | "business" | "any";
-export type CouponStatus = "active" | "disabled" | "expired";
+export type CouponStatus = "active" | "used" | "disabled" | "expired";
 
 export interface AdminOverview {
   total_users: number;
@@ -281,6 +281,17 @@ export interface PlanItem {
   updated_at?: string | null;
 }
 
+export interface CouponRedemptionItem {
+  user_id: string;
+  user_name: string;
+  user_email: string;
+  plan_slug: string;
+  original_amount: number;
+  discount_amount: number;
+  final_amount: number;
+  redeemed_at?: string | null;
+}
+
 export interface CouponItem {
   id: string;
   code: string;
@@ -290,6 +301,7 @@ export interface CouponItem {
   discount_value: number | null;
   max_redemptions: number | null;
   redemption_count: number;
+  redemptions?: CouponRedemptionItem[];
   expires_at: string;
   note: string;
   is_active: boolean;
@@ -346,16 +358,40 @@ export interface MyMembershipResponse {
   open_order: PaymentOrderSummary | null;
 }
 
+export interface CouponValidateResponse {
+  code: string;
+  coupon_type: CouponType;
+  target_plan: CouponTargetPlan;
+  plan_slug: PaidPlanSlug;
+  plan_name: string;
+  billing_cycle: BillingCycle;
+  duration_days: number;
+  original_amount_paise: number;
+  discount_amount_paise: number;
+  final_amount_paise: number;
+  original_amount_rupees: string;
+  discount_amount_rupees: string;
+  final_amount_rupees: string;
+  is_free_checkout: boolean;
+  free_access_days: number | null;
+}
+
 export interface AdminPaymentOrderItem {
   order_id: string;
   support_reference: string;
   user_id: string;
+  user_name: string;
+  user_email: string;
+  user_mobile: string;
   plan_slug: PaidPlanSlug;
   plan_name: string;
   billing_cycle: BillingCycle;
   duration_days: number;
   amount_paise: number;
   amount_rupees: string;
+  coupon_code?: string;
+  original_amount_paise?: number | null;
+  discount_amount_paise?: number;
   currency: string;
   gateway_environment: GatewayEnvironment;
   payment_status: PaymentStatus;
@@ -367,6 +403,7 @@ export interface AdminPaymentOrderItem {
   failure_reason: string;
   attempt_count: number;
   applied_at: string | null;
+  membership_expires_at_before: string | null;
   membership_expires_at_after: string | null;
   created_at: string;
   updated_at: string;

@@ -78,6 +78,48 @@ async def _acquire_fulfillment_claim(
     return token, claimed
 
 
+async def _record_coupon_redemption(
+    db: AsyncDatabase,
+    order_doc: dict,
+    now: datetime,
+) -> None:
+    """Idempotently record coupon usage after an order's membership is fulfilled."""
+    code = str(order_doc.get("coupon_code") or "").strip().upper()
+    if not code:
+        return
+    order_id = str(order_doc.get("order_id") or "")
+    uid = str(order_doc.get("user_id") or "")
+    user_doc = (
+        await db["users"].find_one({"_id": ObjectId(uid)}, {"full_name": 1, "email": 1})
+        if ObjectId.is_valid(uid)
+        else None
+    )
+    orig_paise = int(order_doc.get("original_amount_paise") or order_doc.get("amount_paise") or 0)
+    disc_paise = int(order_doc.get("discount_amount_paise") or 0)
+    final_paise = int(order_doc.get("amount_paise") or 0)
+
+    await db["coupons"].update_one(
+        {"code": code, "redemptions.order_id": {"$ne": order_id}},
+        {
+            "$inc": {"redemption_count": 1},
+            "$push": {
+                "redemptions": {
+                    "order_id": order_id,
+                    "user_id": uid,
+                    "user_name": str((user_doc or {}).get("full_name") or ""),
+                    "user_email": str((user_doc or {}).get("email") or ""),
+                    "plan_slug": str(order_doc.get("plan_slug") or ""),
+                    "original_amount": round(orig_paise / 100.0, 2),
+                    "discount_amount": round(disc_paise / 100.0, 2),
+                    "final_amount": round(final_paise / 100.0, 2),
+                    "redeemed_at": now,
+                }
+            },
+            "$set": {"updated_at": now},
+        },
+    )
+
+
 async def _finalize_order_fenced(
     db: AsyncDatabase,
     order_id: str,
@@ -259,6 +301,7 @@ async def fulfill_completed_order(
                     "updated_at": now,
                 },
             )
+            await _record_coupon_redemption(db, order_doc, now)
             return await db["payment_orders"].find_one({"order_id": order_id})
 
     # Exhausted CAS retries — leave recoverable for reconciler

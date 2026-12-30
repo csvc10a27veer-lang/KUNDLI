@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { REPORT_LANGUAGES } from "@/lib/languages";
-import type { PlanItem, PublicBranding } from "@/types";
+import type { PlanItem } from "@/types";
 
 const HERO_QUOTES = [
   {
@@ -191,17 +191,11 @@ const PLAN_TIERS = [
   },
 ];
 
+const PORTAL_NAME = "Vedic Marg";
+const PORTAL_TAGLINE = "Kundli Generation & Archive Portal";
+const PORTAL_LOGO_SRC = "/images/vjsp-logo.png?v=2";
+
 export function LandingPage() {
-  const [branding, setBranding] = useState<PublicBranding>({
-    organization_name: "Vedic Jyotish Sansthan Prayagraj",
-    organization_name_hi: "वैदिक ज्योतिष संस्थान प्रयागराज",
-    tagline: "Kundli Generation & Archive Portal",
-    primary_color: "#701414",
-    secondary_color: "#F4C542",
-    accent_color: "#FFF4E4",
-    has_logo: false,
-    logo_shape: "circle",
-  });
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [publicPlans, setPublicPlans] = useState<PlanItem[]>([]);
   const [planBilling, setPlanBilling] = useState<"monthly" | "yearly">("monthly");
@@ -242,13 +236,6 @@ export function LandingPage() {
   useEffect(() => {
     let active = true;
     api
-      .getPublicBranding()
-      .then((data) => {
-        if (active) setBranding(data);
-      })
-      .catch(() => { });
-
-    api
       .listPublicPlans()
       .then((list) => {
         if (active) setPublicPlans(list);
@@ -266,16 +253,6 @@ export function LandingPage() {
       active = false;
     };
   }, []);
-
-  const logoSrc = branding.has_logo
-    ? `/api/settings/logo?t=${encodeURIComponent(branding.updated_at || "1")}`
-    : "/images/vjsp-logo.png?v=2";
-
-  const isDefaultOrg =
-    branding.organization_name.trim().toLowerCase() === "vedic jyotish sansthan prayagraj";
-  const hindiOrgName = isDefaultOrg
-    ? "वैदिक ज्योतिष संस्थान प्रयागराज"
-    : branding.organization_name_hi?.trim() || "";
 
   return (
     <div
@@ -333,22 +310,19 @@ export function LandingPage() {
             <Link href="/" className="group flex min-w-0 items-center gap-3">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={logoSrc}
-                alt={branding.organization_name}
-                className={`h-11 w-11 shrink-0 border border-[#D8A84E]/80 bg-white/95 p-0.5 shadow-xs transition-transform group-hover:scale-105 sm:h-12 sm:w-12 ${branding.logo_shape === "square"
-                  ? "rounded-xl object-cover"
-                  : "rounded-full object-contain"
-                  }`}
+                src={PORTAL_LOGO_SRC}
+                alt={PORTAL_NAME}
+                className="h-11 w-11 shrink-0 rounded-xl border border-[#D8A84E]/80 bg-white/95 object-cover p-0.5 shadow-xs transition-transform group-hover:scale-105 sm:h-12 sm:w-12"
               />
               <div className="min-w-0">
                 <span
                   className="block truncate text-base font-bold tracking-tight text-[#6E1418] sm:text-xl"
                   style={{ fontFamily: "var(--font-cinzel), Georgia, serif" }}
                 >
-                  {branding.organization_name}
+                  {PORTAL_NAME}
                 </span>
                 <span className="block truncate text-[11px] font-medium text-[#6B4A35] sm:text-xs">
-                  {branding.tagline || "Kundli Generation & Archive Portal"}
+                  {PORTAL_TAGLINE}
                 </span>
               </div>
             </Link>
@@ -376,7 +350,6 @@ export function LandingPage() {
                       onClick={() => handleKundliNavClick("New Kundli", "/dashboard")}
                       className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-semibold text-[#5F1218] transition hover:bg-[#FAF1DC]"
                     >
-                      <Sparkles className="h-4 w-4 text-[#B45309]" />
                       New Kundli
                     </button>
                     <button
@@ -384,7 +357,6 @@ export function LandingPage() {
                       onClick={() => handleKundliNavClick("Saved Kundli", "/saved")}
                       className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-semibold text-[#5F1218] transition hover:bg-[#FAF1DC]"
                     >
-                      <BookMarked className="h-4 w-4 text-[#B45309]" />
                       Saved Kundli
                     </button>
                   </div>
@@ -458,7 +430,6 @@ export function LandingPage() {
                   onClick={() => handleKundliNavClick("New Kundli", "/dashboard")}
                   className="flex items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-[#FAF1DC]"
                 >
-                  <Sparkles className="h-4 w-4 text-[#B45309]" />
                   New Kundli
                 </button>
                 <button
@@ -466,7 +437,6 @@ export function LandingPage() {
                   onClick={() => handleKundliNavClick("Saved Kundli", "/saved")}
                   className="flex items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-[#FAF1DC]"
                 >
-                  <BookMarked className="h-4 w-4 text-[#B45309]" />
                   Saved Kundli
                 </button>
                 <a

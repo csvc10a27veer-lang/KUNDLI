@@ -11,6 +11,7 @@ import {
   Phone,
   RefreshCw,
   ShieldCheck,
+  Tag,
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -23,6 +24,7 @@ import {
 } from "@/lib/cashfree";
 import type {
   BillingCycle,
+  CouponValidateResponse,
   MyMembershipResponse,
   PaidPlanSlug,
   PlanItem,
@@ -72,6 +74,17 @@ function PlansContent({ user }: { user: UserPublic }) {
   const [phoneInput, setPhoneInput] = useState(user.mobile || "");
   const [savePhone, setSavePhone] = useState(false);
   const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [pendingCouponCode, setPendingCouponCode] = useState<string | null>(null);
+
+  // Two-step coupon popup before checkout
+  const [couponModal, setCouponModal] = useState<{
+    plan: PlanItem;
+    step: "ask" | "apply";
+  } | null>(null);
+  const [couponInput, setCouponInput] = useState("");
+  const [couponChecking, setCouponChecking] = useState(false);
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [appliedCoupon, setAppliedCoupon] = useState<CouponValidateResponse | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -93,20 +106,39 @@ function PlansContent({ user }: { user: UserPublic }) {
 
   const initiateCheckout = async (
     planSlug: PaidPlanSlug,
-    opts?: { phone?: string; saveToProfile?: boolean }
+    opts?: { phone?: string; saveToProfile?: boolean; couponCode?: string }
   ) => {
     setError(null);
     setBusyPlan(planSlug);
-    const reqKey = `${planSlug}_${billing}`;
-    const clientRequestId = getOrCreateCheckoutRequestId(reqKey);
+    const cleanCoupon = (opts?.couponCode || "").trim().toUpperCase();
+    const reqKey = cleanCoupon ? `${planSlug}_${billing}_${cleanCoupon}` : `${planSlug}_${billing}`;
+    let clientRequestId = getOrCreateCheckoutRequestId(reqKey);
 
     try {
+      // If an earlier unpaid checkout is still open (e.g. user cancelled/pressed Back on Cashfree),
+      // cancel it safely before creating a fresh payment order instead of showing Resume.
+      const existingOpen = membership?.open_order;
+      if (existingOpen && existingOpen.payment_status !== "COMPLETED") {
+        const cancelled = await api.cancelPaymentOrder(existingOpen.order_id);
+        clearCheckoutRequestId(`${existingOpen.plan_slug}_${existingOpen.billing_cycle}`);
+        if (
+          cancelled.payment_status === "COMPLETED" ||
+          cancelled.fulfillment_status === "COMPLETED" ||
+          cancelled.fulfillment_status === "NEEDS_REVIEW"
+        ) {
+          window.location.href = `/plans/return?order_id=${encodeURIComponent(cancelled.order_id)}`;
+          return;
+        }
+        clientRequestId = getOrCreateCheckoutRequestId(reqKey);
+      }
+
       const order = await api.createPaymentOrder({
         plan_slug: planSlug,
         billing_cycle: billing,
         client_request_id: clientRequestId,
         customer_phone: opts?.phone,
         save_phone_to_profile: Boolean(opts?.saveToProfile),
+        coupon_code: cleanCoupon || undefined,
       });
 
       if (order.payment_status === "COMPLETED") {
@@ -130,6 +162,7 @@ function PlansContent({ user }: { user: UserPublic }) {
       });
     } catch (err) {
       if (err instanceof ApiError && err.status === 422 && err.message.includes("PROFILE_INCOMPLETE_PHONE")) {
+        setPendingCouponCode(cleanCoupon || null);
         setPhoneTarget(planSlug);
         setPhoneInput(user.mobile || "");
         setSavePhone(false);
@@ -143,26 +176,44 @@ function PlansContent({ user }: { user: UserPublic }) {
     }
   };
 
-  const handleResumeOpenOrder = async () => {
-    const open = membership?.open_order;
-    if (!open) return;
-    if (open.payment_status === "COMPLETED" || !open.payment_session_id) {
-      window.location.href = `/plans/return?order_id=${encodeURIComponent(open.order_id)}`;
+  const openCouponPrompt = (plan: PlanItem) => {
+    setError(null);
+    setCouponInput("");
+    setCouponError(null);
+    setAppliedCoupon(null);
+    setCouponModal({ plan, step: "ask" });
+  };
+
+  const handleApplyCoupon = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!couponModal) return;
+    const trimmed = couponInput.trim().toUpperCase();
+    if (!trimmed) {
+      setCouponError("Please enter or paste a coupon code.");
       return;
     }
-    setError(null);
-    setBusyPlan(open.plan_slug);
+    setCouponChecking(true);
+    setCouponError(null);
+    setAppliedCoupon(null);
     try {
-      await openCashfreeCheckout({
-        paymentSessionId: open.payment_session_id,
-        mode: open.mode,
-        redirectTarget: "_self",
+      const result = await api.validateCoupon({
+        code: trimmed,
+        plan_slug: couponModal.plan.slug as PaidPlanSlug,
+        billing_cycle: billing,
       });
+      setAppliedCoupon(result);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not resume checkout.");
+      setCouponError(err instanceof ApiError ? err.message : "Invalid coupon code.");
     } finally {
-      setBusyPlan(null);
+      setCouponChecking(false);
     }
+  };
+
+  const handleProceedWithCoupon = async (couponCode?: string) => {
+    if (!couponModal) return;
+    const slug = couponModal.plan.slug as PaidPlanSlug;
+    setCouponModal(null);
+    await initiateCheckout(slug, { couponCode });
   };
 
   const handlePhoneSubmit = async (e: React.FormEvent) => {
@@ -174,8 +225,14 @@ function PlansContent({ user }: { user: UserPublic }) {
       return;
     }
     const target = phoneTarget;
+    const savedCoupon = pendingCouponCode || undefined;
     setPhoneTarget(null);
-    await initiateCheckout(target, { phone: normalized, saveToProfile: savePhone });
+    setPendingCouponCode(null);
+    await initiateCheckout(target, {
+      phone: normalized,
+      saveToProfile: savePhone,
+      couponCode: savedCoupon,
+    });
   };
 
   const openOrder = membership?.open_order;
@@ -267,41 +324,25 @@ function PlansContent({ user }: { user: UserPublic }) {
         </div>
       )}
 
-      {/* Unresolved checkout banner */}
-      {openOrder && (
+      {/* Paid-but-activating banner only (unpaid checkouts are cancelled cleanly on next Pay click) */}
+      {openOrder && openOrder.payment_status === "COMPLETED" && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400 bg-amber-50 px-5 py-4 text-sm text-amber-950">
           <div className="flex items-start gap-2.5">
             <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
             <div>
-              <div className="font-semibold">
-                {openOrder.payment_status === "COMPLETED"
-                  ? "Payment received — activation in progress"
-                  : `Unresolved checkout: ${openOrder.plan_name} (${openOrder.billing_cycle}, ₹${openOrder.amount_rupees})`}
-              </div>
+              <div className="font-semibold">Payment received — activation in progress</div>
               <div className="text-xs text-amber-900/80">
                 Reference: <span className="font-mono">{openOrder.support_reference}</span>
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <Link
-              href={`/plans/return?order_id=${encodeURIComponent(openOrder.order_id)}`}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/70 bg-white px-3 py-1.5 text-xs font-semibold text-[#480D0D] hover:bg-amber-100"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Check Status
-            </Link>
-            {openOrder.payment_status !== "COMPLETED" && openOrder.payment_session_id && (
-              <button
-                type="button"
-                disabled={busyPlan !== null}
-                onClick={handleResumeOpenOrder}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#5F1218] px-3 py-1.5 text-xs font-semibold text-[#F3D37A] hover:bg-[#430A0E] disabled:opacity-60"
-              >
-                Resume Payment
-              </button>
-            )}
-          </div>
+          <Link
+            href={`/plans/return?order_id=${encodeURIComponent(openOrder.order_id)}`}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/70 bg-white px-3 py-1.5 text-xs font-semibold text-[#480D0D] hover:bg-amber-100"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Check Status
+          </Link>
         </div>
       )}
 
@@ -327,10 +368,12 @@ function PlansContent({ user }: { user: UserPublic }) {
             const durationDays = billing === "yearly" ? 365 : 30;
             const periodLabel = billing === "yearly" ? "/ 365 days" : "/ 30 days";
 
-            const isSameOpenOrder =
-              openOrder &&
-              openOrder.plan_slug === plan.slug &&
-              openOrder.billing_cycle === billing;
+            const isPaidActivatingOrder =
+              Boolean(openOrder && openOrder.payment_status === "COMPLETED");
+            const isSamePaidOrder =
+              isPaidActivatingOrder &&
+              openOrder?.plan_slug === plan.slug &&
+              openOrder?.billing_cycle === billing;
             const isBlockedSwitch =
               activePaidPlan !== null && paidSlug !== null && activePaidPlan !== paidSlug;
             const isRenewal = activePaidPlan !== null && paidSlug === activePaidPlan;
@@ -465,20 +508,16 @@ function PlansContent({ user }: { user: UserPublic }) {
                     <div className="rounded-xl border border-stone-200 bg-stone-100 px-3 py-2 text-center text-xs font-medium text-stone-600">
                       Active plan switch unavailable until expiry
                     </div>
-                  ) : isSameOpenOrder ? (
-                    <button
-                      type="button"
-                      disabled={busyPlan !== null}
-                      onClick={handleResumeOpenOrder}
-                      className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-amber-700 disabled:opacity-60"
+                  ) : isSamePaidOrder && openOrder ? (
+                    <Link
+                      href={`/plans/return?order_id=${encodeURIComponent(openOrder.order_id)}`}
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-amber-700"
                     >
-                      {openOrder.payment_status === "COMPLETED"
-                        ? "View Activation Status"
-                        : "Resume Payment"}
-                    </button>
-                  ) : openOrder ? (
+                      View Activation Status
+                    </Link>
+                  ) : isPaidActivatingOrder ? (
                     <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-center text-xs font-medium text-amber-900">
-                      Finish or resolve your open checkout first
+                      Payment received — activating membership
                     </div>
                   ) : !membership?.checkout_enabled ? (
                     <div className="space-y-1.5">
@@ -502,7 +541,7 @@ function PlansContent({ user }: { user: UserPublic }) {
                     <button
                       type="button"
                       disabled={busyPlan !== null}
-                      onClick={() => initiateCheckout(paidSlug!)}
+                      onClick={() => openCouponPrompt(plan)}
                       className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#5F1218] to-[#7C2D12] px-4 py-2.5 text-sm font-semibold text-[#F3D37A] shadow-sm transition hover:from-[#430A0E] hover:to-[#5F1218] disabled:opacity-60"
                     >
                       {isBusy ? (
@@ -521,6 +560,166 @@ function PlansContent({ user }: { user: UserPublic }) {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Two-step Coupon Popup Modal */}
+      {couponModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-md rounded-2xl border-[1.5px] border-amber-500/85 bg-[#FFFCF7] p-6 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Tag className="h-5 w-5 text-[#7C2D12]" />
+                <h3 className="text-base font-bold text-[#480D0D]">
+                  {couponModal.step === "ask"
+                    ? "Add Coupon for Discount?"
+                    : "Enter Coupon Code"}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCouponModal(null)}
+                className="rounded-lg p-1 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {couponModal.step === "ask" ? (
+              <div className="mt-3 space-y-4">
+                <p className="text-sm text-stone-700">
+                  Do you have a discount coupon for{" "}
+                  <strong className="text-[#480D0D]">{couponModal.plan.name}</strong> (
+                  {billing === "yearly" ? "Yearly • 365 days" : "Monthly • 30 days"} —{" "}
+                  <strong>
+                    {formatInr(
+                      billing === "yearly"
+                        ? couponModal.plan.yearly_price
+                        : couponModal.plan.monthly_price
+                    )}
+                  </strong>
+                  )?
+                </p>
+                <div className="flex flex-wrap justify-end gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => handleProceedWithCoupon()}
+                    className="rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-sm font-semibold text-stone-700 transition hover:bg-stone-50"
+                  >
+                    No, Go to Payment
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCouponError(null);
+                      setCouponModal((cur) => (cur ? { ...cur, step: "apply" } : null));
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#5F1218] to-[#7C2D12] px-5 py-2.5 text-sm font-semibold text-[#F3D37A] shadow-sm transition hover:from-[#430A0E] hover:to-[#5F1218]"
+                  >
+                    <Tag className="h-4 w-4" />
+                    Yes, Add Coupon
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-3 space-y-4">
+                <form onSubmit={handleApplyCoupon} className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700">
+                      Paste or type your coupon token
+                    </label>
+                    <div className="mt-1.5 flex gap-2">
+                      <input
+                        type="text"
+                        value={couponInput}
+                        onChange={(e) => {
+                          setCouponInput(e.target.value.toUpperCase());
+                          setCouponError(null);
+                          setAppliedCoupon(null);
+                        }}
+                        maxLength={20}
+                        placeholder="e.g. VJSPAB12"
+                        className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 font-mono text-sm uppercase text-stone-900 placeholder:font-sans placeholder:normal-case focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-200"
+                        autoFocus
+                      />
+                      <button
+                        type="submit"
+                        disabled={couponChecking}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-amber-500/80 bg-amber-100 px-4 py-2 text-xs font-bold text-[#480D0D] transition hover:bg-amber-200 disabled:opacity-60"
+                      >
+                        {couponChecking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                        Apply
+                      </button>
+                    </div>
+                  </div>
+                  {couponError && (
+                    <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                      {couponError}
+                    </div>
+                  )}
+                </form>
+
+                {appliedCoupon && (
+                  <div className="space-y-2 rounded-xl border border-emerald-300 bg-emerald-50/80 p-4 text-sm">
+                    <div className="flex items-center justify-between text-xs font-semibold text-emerald-900">
+                      <span>Coupon Applied ({appliedCoupon.code})</span>
+                      <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-bold text-white">
+                        You Save ₹{appliedCoupon.discount_amount_rupees}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-xs text-stone-700">
+                      <span>Original Amount</span>
+                      <span className="line-through">₹{appliedCoupon.original_amount_rupees}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-xs text-emerald-800">
+                      <span>Discount</span>
+                      <span className="font-semibold">- ₹{appliedCoupon.discount_amount_rupees}</span>
+                    </div>
+                    <div className="flex items-center justify-between border-t border-emerald-200 pt-2 text-base font-bold text-[#480D0D]">
+                      <span>Payable Amount</span>
+                      <span className="text-emerald-800">
+                        {appliedCoupon.is_free_checkout
+                          ? `FREE (${appliedCoupon.duration_days} days)`
+                          : `₹${appliedCoupon.final_amount_rupees}`}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCouponError(null);
+                      setAppliedCoupon(null);
+                      setCouponModal((cur) => (cur ? { ...cur, step: "ask" } : null));
+                    }}
+                    className="rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-xs font-semibold text-stone-600 hover:bg-stone-50"
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!appliedCoupon}
+                    onClick={() =>
+                      appliedCoupon && handleProceedWithCoupon(appliedCoupon.code)
+                    }
+                    className="rounded-xl bg-gradient-to-r from-[#5F1218] to-[#7C2D12] px-5 py-2.5 text-sm font-semibold text-[#F3D37A] shadow-sm transition hover:from-[#430A0E] hover:to-[#5F1218] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {appliedCoupon?.is_free_checkout
+                      ? "Activate Free Plan"
+                      : appliedCoupon
+                        ? `Proceed to Payment (₹${appliedCoupon.final_amount_rupees})`
+                        : "Proceed to Payment"}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
