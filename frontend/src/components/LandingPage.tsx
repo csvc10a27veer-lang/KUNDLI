@@ -1014,33 +1014,69 @@ export function LandingPage() {
           className="pointer-events-none absolute bottom-0 left-0 z-10 hidden h-[62px] w-auto select-none md:block lg:h-[68px]"
         />
 
-        <div className="relative z-20 mx-auto max-w-[1360px] px-4 pt-5 pb-3 sm:px-6 lg:px-8">
-          <div className="flex flex-col items-center justify-between gap-2.5 text-xs md:flex-row md:items-center md:pl-48 lg:pl-56">
-            <div className="text-center font-semibold text-[#F3D37A] md:text-left">
-              Developed by Fourise Software Solutions Pvt. Ltd.
+        <div className="relative z-20 mx-auto max-w-[1400px] px-4 pt-4 pb-2 md:px-6 md:pt-3 md:pb-1.5 lg:px-8">
+          <div className="flex flex-col items-center justify-between gap-2.5 text-xs md:flex-row md:items-center md:gap-4 md:pl-44 lg:pl-52">
+            <div className="flex flex-col items-center gap-1 text-center md:items-start md:text-left">
+              <div className="font-semibold text-[#F3D37A]">
+                Developed by Fourise Software Solutions Pvt. Ltd.
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-amber-100/90 md:justify-start">
+                <a
+                  href="mailto:info@fouriseindia.com"
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap transition hover:text-[#F3D37A]"
+                >
+                  <Mail className="h-3.5 w-3.5 shrink-0 text-[#E5B95C]" />
+                  <span>info@fouriseindia.com</span>
+                </a>
+                <span className="text-[#E5B95C]/45" aria-hidden="true">
+                  |
+                </span>
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <Phone className="h-3.5 w-3.5 shrink-0 text-[#E5B95C]" />
+                  <a href="tel:02045093482" className="transition hover:text-[#F3D37A]">
+                    020-45093482
+                  </a>
+                  <span className="text-[#E5B95C]/60">/</span>
+                  <a href="tel:+919527605805" className="transition hover:text-[#F3D37A]">
+                    9527605805
+                  </a>
+                </span>
+              </div>
             </div>
-            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-amber-100/90 md:justify-end">
-              <a
-                href="mailto:info@fouriseindia.com"
-                className="inline-flex items-center gap-1.5 transition hover:text-[#F3D37A]"
-              >
-                <Mail className="h-3.5 w-3.5 shrink-0 text-[#E5B95C]" />
-                <span>info@fouriseindia.com</span>
-              </a>
+
+            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-amber-100/90 md:justify-end md:whitespace-nowrap">
+              <Link href="/privacy" className="transition hover:text-[#F3D37A]">
+                Privacy Policy
+              </Link>
               <span className="text-[#E5B95C]/45" aria-hidden="true">
                 |
               </span>
-              <span className="inline-flex items-center gap-1.5">
-                <Phone className="h-3.5 w-3.5 shrink-0 text-[#E5B95C]" />
-                <a href="tel:02045093482" className="transition hover:text-[#F3D37A]">
-                  020-45093482
-                </a>
-                <span className="text-[#E5B95C]/60">/</span>
-                <a href="tel:+919527605805" className="transition hover:text-[#F3D37A]">
-                  9527605805
-                </a>
+              <Link href="/terms" className="transition hover:text-[#F3D37A]">
+                Terms &amp; Conditions
+              </Link>
+              <span className="text-[#E5B95C]/45" aria-hidden="true">
+                |
               </span>
+              <Link href="/refund-policy" className="transition hover:text-[#F3D37A]">
+                Refund &amp; Cancellation Policy
+              </Link>
             </div>
+          </div>
+
+          {/* Bottom horizontal gold line with diamond accents and centered lotus ornament */}
+          <div className="mx-auto mt-1.5 flex max-w-xl items-center justify-center gap-2.5 md:pl-24" aria-hidden="true">
+            <div className="h-px flex-1 bg-gradient-to-r from-transparent to-[#E5B95C]/80" />
+            <span className="h-1.5 w-1.5 shrink-0 rotate-45 bg-[#E5B95C]" />
+            <svg className="h-3.5 w-8 shrink-0 text-[#E5B95C]" viewBox="0 0 80 28" fill="none">
+              <path
+                d="M40 3 C45 11 45 19 40 25 C35 19 35 11 40 3 Z M40 25 C31 21 26 14 25 7 C33 10 38 17 40 25 Z M40 25 C49 21 54 14 55 7 C47 10 42 17 40 25 Z M40 25 C28 24 19 19 13 13 C22 13 31 17 40 25 Z M40 25 C52 24 61 19 67 13 C58 13 49 17 40 25 Z"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span className="h-1.5 w-1.5 shrink-0 rotate-45 bg-[#E5B95C]" />
+            <div className="h-px flex-1 bg-gradient-to-l from-transparent to-[#E5B95C]/80" />
           </div>
         </div>
       </footer>

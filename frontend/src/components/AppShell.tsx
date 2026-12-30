@@ -499,31 +499,25 @@ export function AppShell({ children }: AppShellProps) {
             <div className="h-px flex-1 bg-gradient-to-l from-transparent to-[#E5B95C]/70" />
           </div>
 
-          {/* Mobile: two-column row inside arch + centered legal row | Desktop: single horizontal row */}
-          <div className="flex flex-col items-center gap-1.5 text-xs md:flex-row md:items-center md:justify-between md:gap-4 md:pl-48 lg:pl-56">
-            <div className="flex w-full flex-col items-center gap-1.5 text-center md:w-auto md:flex-row md:flex-nowrap md:items-center md:justify-start md:gap-5 md:text-left">
+          {/* Mobile: centered stacked legal row | Desktop: clean two-line left credit + right legal links */}
+          <div className="flex flex-col items-center justify-between gap-2.5 text-xs md:flex-row md:items-center md:gap-4 md:pl-44 lg:pl-52">
+            <div className="flex flex-col items-center gap-1 text-center md:items-start md:text-left">
               <div className="font-semibold text-[#F3D37A]">
                 Developed by Fourise Software Solutions Pvt. Ltd.
               </div>
-
-              <div
-                className="hidden h-6 w-px shrink-0 bg-gradient-to-b from-transparent via-[#E5B95C]/75 to-transparent md:block"
-                aria-hidden="true"
-              />
-
-              <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] sm:text-xs md:flex-nowrap md:justify-start md:gap-5">
+              <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-amber-100/90 md:justify-start">
                 <a
                   href="mailto:info@fouriseindia.com"
-                  className="inline-flex items-center gap-1.5 whitespace-nowrap text-amber-100/95 transition hover:text-[#F3D37A] sm:gap-2"
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap transition hover:text-[#F3D37A]"
                 >
-                  <Mail className="h-4 w-4 shrink-0 text-[#E5B95C]" />
+                  <Mail className="h-3.5 w-3.5 shrink-0 text-[#E5B95C]" />
                   <span>info@fouriseindia.com</span>
                 </a>
-
-                <div className="hidden h-6 w-px bg-[#E5B95C]/45 md:block" aria-hidden="true" />
-
-                <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-amber-100/95 sm:gap-2">
-                  <Phone className="h-4 w-4 shrink-0 text-[#E5B95C]" />
+                <span className="text-[#E5B95C]/45" aria-hidden="true">
+                  |
+                </span>
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <Phone className="h-3.5 w-3.5 shrink-0 text-[#E5B95C]" />
                   <a href="tel:02045093482" className="transition hover:text-[#F3D37A]">
                     020-45093482
                   </a>
