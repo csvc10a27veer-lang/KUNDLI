@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ArrowLeft, Mail, MapPin, Phone, ReceiptText } from "lucide-react";
 
-import { AppShell } from "@/components/AppShell";
+import { PolicyShell } from "@/components/PolicyShell";
 
 const POLICY_HIGHLIGHTS = [
   {
@@ -106,16 +106,16 @@ const POLICY_SECTIONS = [
 
 export default function RefundPolicyPage() {
   return (
-    <AppShell>
-      {() => (
+    <PolicyShell>
+      {({ backHref, backLabel }) => (
         <div className="w-full space-y-2.5">
           <div className="flex items-center">
             <Link
-              href="/dashboard"
+              href={backHref}
               className="inline-flex items-center gap-2 rounded-lg border border-[#E5B95C]/60 bg-white px-3.5 py-1.5 text-xs font-semibold text-[#5F1218] shadow-sm transition hover:border-[#C58F28] hover:bg-[#FAF8F4]"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Back to Dashboard
+              {backLabel}
             </Link>
           </div>
 
@@ -266,6 +266,6 @@ export default function RefundPolicyPage() {
           </article>
         </div>
       )}
-    </AppShell>
+    </PolicyShell>
   );
 }
