@@ -3,7 +3,7 @@ WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm install
 COPY . .
-ARG BACKEND_INTERNAL_URL=http://backend:8000
+ARG BACKEND_INTERNAL_URL=http://backend:5122
 ENV BACKEND_INTERNAL_URL=${BACKEND_INTERNAL_URL}
 RUN npm run build
 

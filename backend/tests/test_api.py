@@ -86,7 +86,7 @@ class _FakeCollection:
     def __init__(self):
         self.docs: list[dict] = []
 
-    async def find_one(self, filt: dict):
+    async def find_one(self, filt: dict, projection: dict | None = None):
         for d in self.docs:
             if _match_filter(d, filt):
                 return deepcopy(d)

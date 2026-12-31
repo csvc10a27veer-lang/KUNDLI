@@ -18,7 +18,7 @@ def _read_port(backend_dir: Path) -> str:
                 val = stripped.split("=", 1)[1].strip()
                 if val:
                     return val
-    return "8000"
+    return "5122"
 
 
 def main() -> None:

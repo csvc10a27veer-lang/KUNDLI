@@ -100,10 +100,19 @@ async def ensure_indexes(db: AsyncDatabase) -> None:
         partialFilterExpression={"open_checkout": True},
         name="uniq_open_checkout_per_user_env",
     )
+    expected_cf_partial = {"cf_order_id": {"$type": "string", "$gt": ""}}
+    existing_po_indexes = await db["payment_orders"].index_information()
+    existing_cf_idx = existing_po_indexes.get("uniq_cf_order_per_env")
+    if existing_cf_idx is not None and (
+        existing_cf_idx.get("sparse")
+        or existing_cf_idx.get("partialFilterExpression") != expected_cf_partial
+    ):
+        await db["payment_orders"].drop_index("uniq_cf_order_per_env")
+
     await db["payment_orders"].create_index(
         [("gateway_environment", ASCENDING), ("cf_order_id", ASCENDING)],
         unique=True,
-        sparse=True,
+        partialFilterExpression=expected_cf_partial,
         name="uniq_cf_order_per_env",
     )
     await db["payment_orders"].create_index([("idempotency_key", ASCENDING)], unique=True)

@@ -18,6 +18,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 COPY ephemeris_data ./ephemeris_data
 
-EXPOSE 8000
+EXPOSE 5122
 
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-5122} --proxy-headers --forwarded-allow-ips='*'"]
