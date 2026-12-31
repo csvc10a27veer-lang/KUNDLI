@@ -1,16 +1,16 @@
-# PuTTY (Linux VPS) Deployment Guide — `kundali.internkatta.com`
+# PuTTY (Linux VPS) Deployment Guide — `vedicmarg.internkatta.com`
 
 This guide deploys the Kundli Portal on a Linux VPS via PuTTY using:
 - **Nginx** (reverse proxy + HTTPS via Certbot)
 - **Docker Compose** (FastAPI backend on `127.0.0.1:5122`, Next.js frontend on `127.0.0.1:3000`)
 - **MongoDB Atlas** (configured in `backend/.env`)
-- **Cashfree Sandbox** (`https://kundali.internkatta.com/api/payments/webhooks/cashfree`)
+- **Cashfree Sandbox** (`https://vedicmarg.internkatta.com/api/payments/webhooks/cashfree`)
 
 ---
 
 ## 1. Prerequisites (DNS & MongoDB Atlas)
 
-1. **DNS:** Point an `A` record for `kundali.internkatta.com` to your VPS public IPv4 address.
+1. **DNS:** Point an `A` record for `vedicmarg.internkatta.com` to your VPS public IPv4 address.
 2. **MongoDB Atlas Network Access:** Add your VPS public IP address to **Network Access → IP Access List** in MongoDB Atlas (otherwise backend startup/requests will time out connecting to Atlas).
 
 ---
@@ -46,12 +46,12 @@ Because `backend/.env` is gitignored, copy your local `backend/.env` to `/opt/ku
 Verify `backend/.env` has:
 - `ENVIRONMENT=production`
 - `PORT=5122`
-- `CORS_ORIGINS=https://kundali.internkatta.com`
+- `CORS_ORIGINS=https://vedicmarg.internkatta.com`
 - `COOKIE_SECURE=true`
-- `FRONTEND_PUBLIC_URL=https://kundali.internkatta.com`
-- `CASHFREE_NOTIFY_URL=https://kundali.internkatta.com/api/payments/webhooks/cashfree`
+- `FRONTEND_PUBLIC_URL=https://vedicmarg.internkatta.com`
+- `CASHFREE_NOTIFY_URL=https://vedicmarg.internkatta.com/api/payments/webhooks/cashfree`
 
-> **Note:** Keep `COOKIE_SECURE=true` only after enabling HTTPS with Certbot in Step 5. If you test temporarily over plain `http://`, set `COOKIE_SECURE=false` and `CORS_ORIGINS=http://kundali.internkatta.com` until SSL is active.
+> **Note:** Keep `COOKIE_SECURE=true` only after enabling HTTPS with Certbot in Step 5. If you test temporarily over plain `http://`, set `COOKIE_SECURE=false` and `CORS_ORIGINS=http://vedicmarg.internkatta.com` until SSL is active.
 
 ---
 
@@ -84,13 +84,13 @@ docker compose exec backend python -m app.cli create-user \
 ## 5. Configure Nginx & Enable HTTPS (Certbot)
 
 ```bash
-sudo cp /opt/kundli/deploy/nginx/kundali.internkatta.com.conf /etc/nginx/sites-available/kundali.internkatta.com.conf
-sudo ln -sf /etc/nginx/sites-available/kundali.internkatta.com.conf /etc/nginx/sites-enabled/kundali.internkatta.com.conf
+sudo cp /opt/kundli/deploy/nginx/vedicmarg.internkatta.com.conf /etc/nginx/sites-available/vedicmarg.internkatta.com.conf
+sudo ln -sf /etc/nginx/sites-available/vedicmarg.internkatta.com.conf /etc/nginx/sites-enabled/vedicmarg.internkatta.com.conf
 sudo nginx -t
 sudo systemctl reload nginx
 
 # Issue TLS certificate and auto-configure HTTPS redirect in Nginx:
-sudo certbot --nginx -d kundali.internkatta.com
+sudo certbot --nginx -d vedicmarg.internkatta.com
 ```
 
 Open firewall ports if UFW is enabled:
@@ -105,9 +105,9 @@ sudo ufw status
 
 ## 6. Post-Deploy Verification
 
-1. Open `https://kundali.internkatta.com` and verify `https://kundali.internkatta.com/api/health` returns `{"status":"ok",...}`.
-2. Sign in at `https://kundali.internkatta.com/login` (confirms `HttpOnly; Secure` session cookies work behind Nginx).
-3. In the **Cashfree Sandbox Dashboard**, ensure the webhook endpoint is `https://kundali.internkatta.com/api/payments/webhooks/cashfree` and test a sandbox checkout.
+1. Open `https://vedicmarg.internkatta.com` and verify `https://vedicmarg.internkatta.com/api/health` returns `{"status":"ok",...}`.
+2. Sign in at `https://vedicmarg.internkatta.com/login` (confirms `HttpOnly; Secure` session cookies work behind Nginx).
+3. In the **Cashfree Sandbox Dashboard**, ensure the webhook endpoint is `https://vedicmarg.internkatta.com/api/payments/webhooks/cashfree` and test a sandbox checkout.
 
 ---
 
