@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
+  AlertTriangle,
   BookMarked,
   Building2,
   CheckCircle2,
@@ -59,6 +60,11 @@ export function AppShell({ children }: AppShellProps) {
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileSuccess, setProfileSuccess] = useState<string | null>(null);
+  const [expiryPopup, setExpiryPopup] = useState<{
+    planName: string;
+    daysLeft: number;
+    expiresAtLabel: string;
+  } | null>(null);
 
   const openProfileModal = () => {
     if (!user) return;
@@ -116,7 +122,11 @@ export function AppShell({ children }: AppShellProps) {
 
   const loadSessionAndSettings = async () => {
     try {
-      const [me, settings] = await Promise.all([api.me(), api.getSettings()]);
+      const [me, settings, mem] = await Promise.all([
+        api.me(),
+        api.getSettings(),
+        api.getMyMembership().catch(() => null),
+      ]);
       const nextExp = new Date(me.session_expires_at);
       cachedUser = me.user;
       cachedExpiresAt = nextExp;
@@ -124,6 +134,45 @@ export function AppShell({ children }: AppShellProps) {
       setUser(me.user);
       setExpiresAt(nextExp);
       setOrgSettings(settings);
+
+      // Show a once-per-day popup when an active paid plan expires in 2 days or 1 day.
+      if (
+        mem &&
+        (mem.membership_status === "personal" || mem.membership_status === "business") &&
+        mem.membership_expires_at
+      ) {
+        const now = new Date();
+        const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const expDate = new Date(mem.membership_expires_at);
+        const expStart = new Date(expDate.getFullYear(), expDate.getMonth(), expDate.getDate());
+        const daysLeft = Math.round((expStart.getTime() - todayStart.getTime()) / (1000 * 60 * 60 * 24));
+        if (daysLeft === 2 || daysLeft === 1) {
+          const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+          const storageKey = `kundli_plan_expiry_popup_${me.user.id}_${todayKey}`;
+          let alreadyShown = false;
+          try {
+            alreadyShown = window.localStorage.getItem(storageKey) === "1";
+          } catch {
+            alreadyShown = false;
+          }
+          if (!alreadyShown) {
+            try {
+              window.localStorage.setItem(storageKey, "1");
+            } catch {
+              // ignore storage quota/privacy errors
+            }
+            setExpiryPopup({
+              planName: mem.membership_status === "personal" ? "Basic Plan" : "Premium Plan",
+              daysLeft,
+              expiresAtLabel: expDate.toLocaleDateString("en-IN", {
+                day: "2-digit",
+                month: "short",
+                year: "numeric",
+              }),
+            });
+          }
+        }
+      }
     } catch (err) {
       clearAppShellCache();
       if (err instanceof ApiError && err.status === 401) {
@@ -748,6 +797,55 @@ export function AppShell({ children }: AppShellProps) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Once-a-day paid plan expiry reminder popup (2 days and 1 day before expiry) */}
+      {expiryPopup && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="plan-expiry-modal-title"
+          onClick={() => setExpiryPopup(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border-[1.5px] border-amber-500/85 bg-[#FFFCF7] p-6 text-center shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-amber-300 bg-amber-100 text-amber-800">
+              <AlertTriangle className="h-6 w-6" />
+            </div>
+            <h3 id="plan-expiry-modal-title" className="mt-3 text-lg font-bold text-[#480D0D]">
+              Plan Expiring Soon
+            </h3>
+            <p className="mt-2 text-sm text-stone-700">
+              Your <strong className="text-[#480D0D]">{expiryPopup.planName}</strong> validity expires in{" "}
+              <strong className="text-amber-800">
+                {expiryPopup.daysLeft} {expiryPopup.daysLeft === 1 ? "day" : "days"}
+              </strong>{" "}
+              ({expiryPopup.expiresAtLabel}).
+            </p>
+            <p className="mt-1.5 text-xs text-stone-500">
+              You can enroll again from the Plans page once your current plan expires.
+            </p>
+            <div className="mt-5 flex items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setExpiryPopup(null)}
+                className="rounded-xl border border-stone-300 bg-white px-4 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+              >
+                Got It
+              </button>
+              <Link
+                href="/plans"
+                onClick={() => setExpiryPopup(null)}
+                className="rounded-xl bg-[#5F1218] px-4 py-2 text-xs font-semibold text-[#F3D37A] hover:bg-[#430A0E]"
+              >
+                View Plans
+              </Link>
+            </div>
           </div>
         </div>
       )}

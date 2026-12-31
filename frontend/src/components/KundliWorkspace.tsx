@@ -130,6 +130,10 @@ export function KundliWorkspace({ user, orgSettings }: KundliWorkspaceProps) {
 
   // Modals & WhatsApp state
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
+  const [quotaModal, setQuotaModal] = useState<{
+    kind: "upgrade" | "daily";
+    message: string;
+  } | null>(null);
   const [saveDialogOpen, setSaveDialogOpen] = useState(false);
   const [saveNameInput, setSaveNameInput] = useState("");
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -299,7 +303,14 @@ export function KundliWorkspace({ user, orgSettings }: KundliWorkspaceProps) {
         previewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
       }, 100);
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "Failed to generate Kundli PDF.");
+      if (err instanceof ApiError && err.status === 403) {
+        const msg = err.message || "You have reached your Kundli generation limit.";
+        const isDaily = msg.toLowerCase().includes("daily reach");
+        setQuotaModal({ kind: isDaily ? "daily" : "upgrade", message: msg });
+        setFormError(msg);
+      } else {
+        setFormError(err instanceof ApiError ? err.message : "Failed to generate Kundli PDF.");
+      }
     } finally {
       setGenerating(false);
     }
@@ -1312,6 +1323,42 @@ export function KundliWorkspace({ user, orgSettings }: KundliWorkspaceProps) {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Quota / Upgrade Plan Modal */}
+      {quotaModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setQuotaModal(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border-[1.5px] border-amber-500/85 bg-[#FFFCF7] p-6 text-center shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-lg font-bold text-[#480D0D]">
+              {quotaModal.kind === "daily" ? "Daily Reach Is Over" : "Upgrade Your Plan"}
+            </h3>
+            <p className="mt-2 text-sm text-stone-700">{quotaModal.message}</p>
+            <div className="mt-5 flex items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setQuotaModal(null)}
+                className="rounded-xl border border-stone-300 bg-white px-4 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+              >
+                {quotaModal.kind === "daily" ? "Got It" : "Close"}
+              </button>
+              <Link
+                href="/plans"
+                onClick={() => setQuotaModal(null)}
+                className="rounded-xl bg-[#5F1218] px-4 py-2 text-xs font-semibold text-[#F3D37A] hover:bg-[#430A0E]"
+              >
+                {quotaModal.kind === "daily" ? "View Plans" : "Upgrade Plan"}
+              </Link>
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -324,11 +324,16 @@ async def create_or_resume_order(
     if not user_doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
 
-    cur_plan, cur_status, _ = _membership_status(user_doc, now)
-    if cur_status in ("personal", "business") and cur_plan != payload.plan_slug:
+    cur_plan, cur_status, cur_exp = _membership_status(user_doc, now)
+    if cur_status in ("personal", "business"):
+        active_label = "Basic Plan" if cur_plan == "personal" else "Premium Plan"
+        exp_text = f" until {cur_exp.strftime('%d %b %Y')}" if cur_exp else ""
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Switching between active Basic and Premium plans is not allowed. You may renew your current active plan or switch after it expires.",
+            detail=(
+                f"Your {active_label} is already active{exp_text}. "
+                "You can purchase or renew a plan after your current plan expires."
+            ),
         )
 
     # 5. Validate customer phone (profile phone if valid, else inline supplied).

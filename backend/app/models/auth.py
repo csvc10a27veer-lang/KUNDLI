@@ -44,6 +44,7 @@ class AuthSessionResponse(BaseModel):
 class RegisterRequest(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=120)
     email: EmailStr
+    mobile: str = Field(default="", max_length=24)
     password: str = Field(..., min_length=6, max_length=256)
 
 

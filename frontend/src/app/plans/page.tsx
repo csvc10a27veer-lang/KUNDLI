@@ -292,29 +292,42 @@ function PlansContent({ user }: { user: UserPublic }) {
 
       {/* Current membership banner */}
       {membership && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-[#FFFDF7] px-5 py-3.5 text-sm">
-          <div className="flex items-center gap-2.5 text-stone-800">
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-5 py-3.5 text-sm ${
+            activePaidPlan
+              ? "border-emerald-300 bg-emerald-50/70"
+              : "border-amber-200 bg-[#FFFDF7]"
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-2.5 text-stone-800">
             <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-700" />
             <span>
-              Current plan:{" "}
+              {activePaidPlan ? "Active plan: " : "Current plan: "}
               <strong className="text-[#480D0D]">{planDisplayName(membership.plan)}</strong>
-              {membership.membership_status === "expired" && (
-                <span className="ml-2 rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700">
-                  Expired
-                </span>
-              )}
-              {membership.membership_expires_at && (
-                <span className="ml-2 text-xs text-stone-600">
-                  ({membership.membership_status === "expired" ? "Expired on " : "Valid until "}
+            </span>
+            {activePaidPlan && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-emerald-800">
+                <Check className="h-3 w-3" />
+                Active
+              </span>
+            )}
+            {membership.membership_status === "expired" && (
+              <span className="rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700">
+                Expired
+              </span>
+            )}
+            {membership.membership_expires_at && (
+              <span className="text-xs font-medium text-stone-700">
+                {membership.membership_status === "expired" ? "Expired on " : "Valid until "}
+                <strong>
                   {new Date(membership.membership_expires_at).toLocaleDateString("en-IN", {
                     day: "2-digit",
                     month: "short",
                     year: "numeric",
                   })}
-                  )
-                </span>
-              )}
-            </span>
+                </strong>
+              </span>
+            )}
           </div>
           {!isPurchaser && (
             <span className="text-xs font-medium text-stone-500">
@@ -374,9 +387,16 @@ function PlansContent({ user }: { user: UserPublic }) {
               isPaidActivatingOrder &&
               openOrder?.plan_slug === plan.slug &&
               openOrder?.billing_cycle === billing;
+            const isCurrentActivePaid = activePaidPlan !== null && paidSlug === activePaidPlan;
             const isBlockedSwitch =
               activePaidPlan !== null && paidSlug !== null && activePaidPlan !== paidSlug;
-            const isRenewal = activePaidPlan !== null && paidSlug === activePaidPlan;
+            const activeExpiryLabel = membership?.membership_expires_at
+              ? new Date(membership.membership_expires_at).toLocaleDateString("en-IN", {
+                  day: "2-digit",
+                  month: "short",
+                  year: "numeric",
+                })
+              : null;
             const isBusy = busyPlan === paidSlug;
 
             return (
@@ -391,13 +411,18 @@ function PlansContent({ user }: { user: UserPublic }) {
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="text-lg font-bold text-[#480D0D]">{plan.name}</h2>
-                    {!isPremium && (
+                    {isCurrentActivePaid ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-emerald-800">
+                        <Check className="h-3 w-3" />
+                        Active
+                      </span>
+                    ) : !isPremium ? (
                       <span
                         className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${badge.className}`}
                       >
                         {badge.label}
                       </span>
-                    )}
+                    ) : null}
                   </div>
 
                   {/* Price block */}
@@ -504,9 +529,18 @@ function PlansContent({ user }: { user: UserPublic }) {
                     <div className="rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-center text-xs font-medium text-stone-600">
                       Read-only for {user.role} accounts
                     </div>
+                  ) : isCurrentActivePaid ? (
+                    <div className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-800">
+                      <Check className="h-4 w-4 text-emerald-700" />
+                      <span>
+                        Active{activeExpiryLabel ? ` until ${activeExpiryLabel}` : ""}
+                      </span>
+                    </div>
                   ) : isBlockedSwitch ? (
                     <div className="rounded-xl border border-stone-200 bg-stone-100 px-3 py-2 text-center text-xs font-medium text-stone-600">
-                      Active plan switch unavailable until expiry
+                      {activeExpiryLabel
+                        ? `Available after ${activeExpiryLabel}`
+                        : "Available after current plan expires"}
                     </div>
                   ) : isSamePaidOrder && openOrder ? (
                     <Link
@@ -527,9 +561,7 @@ function PlansContent({ user }: { user: UserPublic }) {
                         className="inline-flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-stone-200 px-4 py-2.5 text-sm font-semibold text-stone-500"
                       >
                         <CreditCard className="h-4 w-4" />
-                        {isRenewal
-                          ? `Renew — ${formatInr(activePrice)} (${durationDays} days)`
-                          : `Enroll — ${formatInr(activePrice)} (${durationDays} days)`}
+                        {`Enroll — ${formatInr(activePrice)} (${durationDays} days)`}
                       </button>
                       <p className="text-center text-[11px] text-stone-500">
                         {!membership?.cashfree_configured
@@ -549,8 +581,6 @@ function PlansContent({ user }: { user: UserPublic }) {
                           <Loader2 className="h-4 w-4 animate-spin" />
                           Opening checkout...
                         </>
-                      ) : isRenewal ? (
-                        `Renew — ${formatInr(activePrice)} (${durationDays} days)`
                       ) : (
                         `Enroll — ${formatInr(activePrice)} (${durationDays} days)`
                       )}

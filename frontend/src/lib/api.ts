@@ -76,10 +76,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ identifier, password }),
     }),
-  register: (full_name: string, email: string, password: string) =>
+  register: (full_name: string, email: string, password: string, mobile?: string) =>
     request<AuthSessionResponse>("/api/auth/register", {
       method: "POST",
-      body: JSON.stringify({ full_name, email, password }),
+      body: JSON.stringify({ full_name, email, password, mobile: mobile || "" }),
     }),
   logout: () => request<{ message: string }>("/api/auth/logout", { method: "POST" }),
   me: () => request<AuthSessionResponse>("/api/auth/me", { cache: "no-store" }),

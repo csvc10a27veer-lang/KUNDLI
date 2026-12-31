@@ -3,9 +3,8 @@
 import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowRight, Eye, EyeOff, Loader2, Lock, Mail, User, UserPlus } from "lucide-react";
+import { ArrowLeft, ArrowRight, Eye, EyeOff, Loader2, Lock, Mail, Phone, User, UserPlus } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
-import type { PublicBranding } from "@/types";
 
 function GoldLotus({ className }: { className?: string }) {
   return (
@@ -61,16 +60,13 @@ function LoginFormContent() {
       ? rawNext
       : null;
 
-  const [branding, setBranding] = useState<PublicBranding>({
+  // Keep Login/Register locked to the static portal branding (matching the Landing Page)
+  const branding = {
     organization_name: "Vedic Marg",
     organization_name_hi: "वैदिक मार्ग",
-    tagline: "Authorized Staff Sign-In",
-    primary_color: "#701414",
-    secondary_color: "#F4C542",
-    accent_color: "#FFF4E4",
-    has_logo: false,
-    logo_shape: "square",
-  });
+    tagline: "Kundli Generation & Archive Portal",
+    logo_shape: "square" as const,
+  };
   const [mode, setMode] = useState<"login" | "register">(
     searchParams.get("mode") === "register" ? "register" : "login"
   );
@@ -79,18 +75,12 @@ function LoginFormContent() {
   const [showPassword, setShowPassword] = useState(false);
   const [regName, setRegName] = useState("");
   const [regEmail, setRegEmail] = useState("");
+  const [regMobile, setRegMobile] = useState("");
   const [regPassword, setRegPassword] = useState("");
   const [regConfirmPassword, setRegConfirmPassword] = useState("");
   const [showRegPassword, setShowRegPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    api
-      .getPublicBranding()
-      .then(setBranding)
-      .catch(() => { });
-  }, []);
 
   const switchMode = (nextMode: "login" | "register") => {
     setMode(nextMode);
@@ -111,6 +101,15 @@ function LoginFormContent() {
         setError("Please enter a valid email address.");
         return;
       }
+      const digitsOnly = regMobile.replace(/\D/g, "");
+      const cleanMobile =
+        digitsOnly.length === 12 && digitsOnly.startsWith("91")
+          ? digitsOnly.slice(2)
+          : digitsOnly;
+      if (!/^[6-9]\d{9}$/.test(cleanMobile)) {
+        setError("Please enter a valid 10-digit Indian mobile number.");
+        return;
+      }
       if (regPassword.length < 6) {
         setError("Password must be at least 6 characters long.");
         return;
@@ -122,7 +121,7 @@ function LoginFormContent() {
 
       setSubmitting(true);
       try {
-        await api.register(regName.trim(), trimmedEmail, regPassword);
+        await api.register(regName.trim(), trimmedEmail, regPassword, cleanMobile);
         router.replace(safeNext || "/dashboard");
       } catch (err) {
         if (err instanceof ApiError) {
@@ -164,11 +163,8 @@ function LoginFormContent() {
     }
   };
 
-  const isDefaultOrg =
-    branding.organization_name.trim().toLowerCase() === "vedic jyotish sansthan prayagraj";
-  const hindiOrgName = isDefaultOrg
-    ? "वैदिक ज्योतिष संस्थान प्रयागराज"
-    : branding.organization_name_hi?.trim() || "";
+  const isDefaultOrg = false;
+  const hindiOrgName = branding.organization_name_hi;
 
   return (
     <div
@@ -204,17 +200,9 @@ function LoginFormContent() {
           <div className="flex items-center justify-center gap-4 sm:gap-7">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={
-                branding.has_logo
-                  ? `/api/settings/logo?t=${encodeURIComponent(branding.updated_at || "1")}`
-                  : "/images/vjsp-logo.png?v=2"
-              }
+              src="/images/vjsp-logo.png?v=2"
               alt={branding.organization_name}
-              className={`h-16 w-16 shrink-0 sm:h-24 sm:w-24 lg:h-[116px] lg:w-[116px] ${
-                branding.logo_shape === "square"
-                  ? "rounded-xl bg-white/90 object-cover shadow-sm"
-                  : "rounded-full object-contain"
-              }`}
+              className="h-16 w-16 shrink-0 rounded-xl bg-white/90 object-cover shadow-sm sm:h-24 sm:w-24 lg:h-[116px] lg:w-[116px]"
             />
             <div
               className="h-12 w-px shrink-0 bg-gradient-to-b from-transparent via-[#E99A18]/70 to-transparent sm:h-20 lg:h-24"
@@ -479,6 +467,31 @@ function LoginFormContent() {
                       value={regEmail}
                       onChange={(e) => setRegEmail(e.target.value)}
                       placeholder="Email Address"
+                      className="h-11 w-full rounded-xl border border-stone-200 bg-white/90 pl-12 pr-4 text-sm text-[#480D0D] placeholder:text-[#96877E] transition focus:border-amber-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-200 sm:h-[46px]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="reg_mobile" className="sr-only">
+                    Mobile Number
+                  </label>
+                  <div className="relative">
+                    <span
+                      className="pointer-events-none absolute left-3 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-[#FFF0CF] text-[#E99A18]"
+                      aria-hidden="true"
+                    >
+                      <Phone className="h-4 w-4" />
+                    </span>
+                    <input
+                      id="reg_mobile"
+                      name="mobile"
+                      type="tel"
+                      inputMode="numeric"
+                      autoComplete="tel"
+                      value={regMobile}
+                      onChange={(e) => setRegMobile(e.target.value)}
+                      placeholder="Mobile Number (10 digits)"
                       className="h-11 w-full rounded-xl border border-stone-200 bg-white/90 pl-12 pr-4 text-sm text-[#480D0D] placeholder:text-[#96877E] transition focus:border-amber-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-200 sm:h-[46px]"
                     />
                   </div>

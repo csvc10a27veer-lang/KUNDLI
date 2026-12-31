@@ -81,6 +81,91 @@ async def _cleanup_expired_temp_pdfs(db: AsyncDatabase, bucket: AsyncGridFSBucke
         await db["temp_kundlis"].delete_one({"_id": doc["_id"]})
 
 
+_IST = timezone(timedelta(hours=5, minutes=30))
+
+
+async def _enforce_kundli_quota(db: AsyncDatabase, user: UserPublic, now: datetime) -> tuple[str, str]:
+    """Check free total limit or paid daily limit for ordinary users.
+
+    Returns ``(effective_plan, today_ist_iso)``.
+    Raises 403 HTTPException with clear upgrade / daily-limit messages when exhausted.
+    """
+    today_ist = now.astimezone(_IST).strftime("%Y-%m-%d")
+    if user.role != "user":
+        return "unlimited", today_ist
+
+    user_doc = await db["users"].find_one({"_id": ObjectId(user.id)})
+    if not user_doc:
+        return "free", today_ist
+
+    raw_plan = str(user_doc.get("plan") or "free")
+    exp = user_doc.get("membership_expires_at")
+    if isinstance(exp, datetime) and exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+
+    if raw_plan in ("personal", "business") and exp is not None and exp > now:
+        effective_plan = raw_plan
+    else:
+        effective_plan = "free"
+
+    from app.routers.admin import ensure_default_plans
+
+    await ensure_default_plans(db)
+    plan_doc = await db["plans"].find_one({"slug": effective_plan}) or {}
+
+    if effective_plan == "free":
+        free_limit = int(plan_doc.get("free_kundli_limit") if plan_doc.get("free_kundli_limit") is not None else 3)
+        stored_total = int(user_doc.get("kundli_generated_count") or 0)
+        saved_count = await db["kundlis"].count_documents({"created_by.user_id": user.id})
+        used_total = max(stored_total, saved_count)
+        if free_limit >= 0 and used_total >= free_limit:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    f"You have reached your Free Plan limit ({free_limit} Kundli"
+                    f"{'' if free_limit == 1 else 's'}). Please upgrade your plan to generate more Kundlis."
+                ),
+            )
+        return "free", today_ist
+
+    if bool(plan_doc.get("is_unlimited")):
+        return effective_plan, today_ist
+
+    daily_limit = int(plan_doc.get("kundlis_per_day") or 0)
+    if daily_limit > 0:
+        last_date = str(user_doc.get("kundli_daily_date") or "")
+        daily_used = int(user_doc.get("kundli_daily_count") or 0) if last_date == today_ist else 0
+        if daily_used >= daily_limit:
+            plan_name = str(plan_doc.get("name") or ("Basic Plan" if effective_plan == "personal" else "Premium Plan"))
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    f"Your daily reach is over ({daily_limit} Kundli"
+                    f"{'' if daily_limit == 1 else 's'}/day on {plan_name}). Please try again tomorrow."
+                ),
+            )
+    return effective_plan, today_ist
+
+
+async def _record_kundli_generation_usage(db: AsyncDatabase, user: UserPublic, today_ist: str) -> None:
+    """Increment total and daily Kundli generation counters on the user document."""
+    if user.role != "user":
+        return
+    user_oid = ObjectId(user.id)
+    updated = await db["users"].find_one_and_update(
+        {"_id": user_oid, "kundli_daily_date": today_ist},
+        {"$inc": {"kundli_generated_count": 1, "kundli_daily_count": 1}},
+    )
+    if not updated:
+        await db["users"].update_one(
+            {"_id": user_oid},
+            {
+                "$inc": {"kundli_generated_count": 1},
+                "$set": {"kundli_daily_date": today_ist, "kundli_daily_count": 1},
+            },
+        )
+
+
 @router.post("/generate", response_model=GenerateKundliResponse)
 async def generate_kundli(
     payload: GenerateKundliRequest,
@@ -90,6 +175,8 @@ async def generate_kundli(
     bucket: AsyncGridFSBucket = Depends(_gridfs_dep),
 ):
     """Validate birth details, run deterministic Vedic calculation, and render a temporary preview PDF."""
+    now_check = datetime.now(timezone.utc)
+    _, today_ist = await _enforce_kundli_quota(db, user, now_check)
     await _cleanup_expired_temp_pdfs(db, bucket)
     org_settings, logo_bytes = await load_org_settings_and_logo(
         db,
@@ -165,6 +252,7 @@ async def generate_kundli(
             "expires_at": expires_at,
         }
     )
+    await _record_kundli_generation_usage(db, user, today_ist)
 
     return GenerateKundliResponse(
         temp_id=temp_id,

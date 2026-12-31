@@ -10,6 +10,7 @@ import {
   Power,
   RotateCcw,
   Search,
+  Share2,
   Shuffle,
   Ticket,
   Trash2,
@@ -290,6 +291,41 @@ function AdminCouponsContent() {
     }
   };
 
+  const handleShareCoupon = async (coupon: CouponItem) => {
+    const planLabel =
+      coupon.target_plan === "any"
+        ? "any plan"
+        : coupon.target_plan === "personal"
+          ? "Basic Plan"
+          : "Premium Plan";
+    const benefit =
+      coupon.coupon_type === "free_access"
+        ? `${coupon.free_access_days} day(s) Free Access`
+        : coupon.coupon_type === "percent_discount"
+          ? `${coupon.discount_value}% discount`
+          : `₹${coupon.discount_value} flat discount`;
+    const shareText = `Use coupon code ${coupon.code} on Vedic Marg to get ${benefit} on ${planLabel}. Valid until ${coupon.expires_at}.`;
+
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+        await navigator.share({
+          title: `Vedic Marg Coupon: ${coupon.code}`,
+          text: shareText,
+        });
+        return;
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(shareText);
+      setMessage(`Share message for '${coupon.code}' copied to clipboard.`);
+    } catch {
+      setError(`Could not share '${coupon.code}' automatically.`);
+    }
+  };
+
   const handleDeleteConfirm = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
@@ -394,10 +430,12 @@ function AdminCouponsContent() {
               </label>
               <input
                 type="number"
-                step="0.01"
+                min={couponType === "percent_discount" ? 1 : 0.01}
+                max={couponType === "percent_discount" ? 100 : undefined}
+                step={couponType === "percent_discount" ? "1" : "0.01"}
                 value={discountValue}
                 onChange={(e) => setDiscountValue(e.target.value)}
-                placeholder={couponType === "percent_discount" ? "e.g. 20" : "e.g. 150"}
+                placeholder={couponType === "percent_discount" ? "e.g. 20 (min 1%)" : "e.g. 150 (min ₹1)"}
                 className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm text-stone-900 focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200"
               />
             </div>
@@ -543,8 +581,13 @@ function AdminCouponsContent() {
             </button>
             <button
               type="submit"
-              disabled={creating}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#701414] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#480D0D] disabled:opacity-60"
+              disabled={creating || !canGenerateRandomCode}
+              title={
+                canGenerateRandomCode
+                  ? "Create coupon"
+                  : "Enter a discount greater than 0 (or valid duration) and future expiry date"
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#701414] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#480D0D] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Plus className="h-4 w-4 text-[#F3D37A]" />
               {creating ? "Creating..." : "Create Coupon"}
@@ -633,6 +676,15 @@ function AdminCouponsContent() {
                             Copy
                           </>
                         )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleShareCoupon(coupon)}
+                        title="Share coupon message"
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-xs font-medium text-[#480D0D] hover:bg-amber-100"
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
+                        Share
                       </button>
                     </div>
                     <CouponStatusBadge status={coupon.status} />

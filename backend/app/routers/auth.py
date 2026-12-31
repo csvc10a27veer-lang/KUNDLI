@@ -29,6 +29,7 @@ from app.services.auth_service import (
     hash_password,
     verify_password,
 )
+from app.services.cashfree_service import normalize_indian_phone
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -120,6 +121,16 @@ async def register(
             detail="Please enter your full name (at least 2 characters).",
         )
 
+    raw_mobile = (payload.mobile or "").strip()
+    normalized_mobile = ""
+    if raw_mobile:
+        normalized_mobile = normalize_indian_phone(raw_mobile) or ""
+        if not normalized_mobile:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Please enter a valid 10-digit Indian mobile number.",
+            )
+
     existing = await db["users"].find_one({"email": email_lower})
     if existing:
         raise HTTPException(
@@ -133,6 +144,7 @@ async def register(
         "username": username,
         "email": email_lower,
         "full_name": full_name,
+        "mobile": normalized_mobile,
         "role": "user",
         "password_hash": hash_password(payload.password),
         "is_active": True,
