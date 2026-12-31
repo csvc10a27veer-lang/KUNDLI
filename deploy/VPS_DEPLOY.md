@@ -2,7 +2,7 @@
 
 This guide deploys the Kundli Portal on a Linux VPS via PuTTY using:
 - **Nginx** (reverse proxy + HTTPS via Certbot)
-- **Docker Compose** (FastAPI backend on `127.0.0.1:5122`, Next.js frontend on `127.0.0.1:3000`)
+- **Docker Compose** (FastAPI backend on `127.0.0.1:5122`, Next.js frontend on `127.0.0.1:5123`)
 - **MongoDB Atlas** (configured in `backend/.env`)
 - **Cashfree Sandbox** (`https://vedicmarg.gradezy.in/api/payments/webhooks/cashfree`)
 
